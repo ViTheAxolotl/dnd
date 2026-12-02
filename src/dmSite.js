@@ -201,7 +201,7 @@ function makeToken(key)
     token[0].style.position = "relative";
     token[0].style.minHeight = "calc(12vh + 10px)"; //Pictures are 12vh (Styles.css #story .tokens)
     token[0].style.minWidth = "82px";
-    token[0].style.paddingLeft = "calc(12vh + 15px)"; //Keeps every row of fields clear of the picture
+    token[0].style.paddingLeft = "calc(12vh + 20px)"; //Keeps every row of fields clear of the picture (which sits 5px in from the border)
     token[1].src = window.top.parent.imgs["tokens"][key.name];
     token[1].id = key.name;
     token[1].classList = `tokens ${key.name} char`;
