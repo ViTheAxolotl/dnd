@@ -506,6 +506,10 @@ export function open5eToParsed(c)
     out.description = "";
     out.environments = (c?.environments ?? []).map((e) => e?.name).filter(Boolean);
     out.source = c?.document?.display_name ?? c?.document?.name ?? "";
+
+    //A few monsters have a picture on Open5e (its link is relative to api.open5e.com)
+    let picture = c?.illustration?.file_url ?? "";
+    out.image = picture ? (picture.startsWith("http") ? picture : `https://api.open5e.com${picture.startsWith("/") ? "" : "/"}${picture}`) : null;
     return out;
 }
 

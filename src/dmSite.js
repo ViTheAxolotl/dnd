@@ -216,6 +216,15 @@ function makeToken(key)
     token[0].appendChild(token[1]);
     token[0].appendChild(token[2]);
     token[0].appendChild(token[3])
+
+    //Its id, so tokens sharing a picture (several goblins, monsters on the generic picture) can be told apart.
+    //The id sits on the left next to the picture, the buttons centred on the same line (Styles.css .tokenRow).
+    let label = document.createElement("span");
+    label.classList = "tokenId";
+    label.textContent = key.id;
+    token[0].appendChild(label);
+    token[0].classList.add("tokenRow");
+
     div.appendChild(token[0]); 
 }
 
@@ -2047,7 +2056,25 @@ function handlePasteStatBlock()
 
         try
         {
-            let token = statBlockToPreset(parsed, allyTokenKey(window.top.parent.imgs?.["tokens"]));
+            //The monster's own picture (from WorldAnvil / Open5e) if there is one and it's ticked, else the generic ally
+            let picture = allyTokenKey(window.top.parent.imgs?.["tokens"]);
+            let pictureNote = "";
+            if(parsed.image && document.getElementById("statUsePicture")?.checked)
+            {
+                try
+                {
+                    let saved = await saveMonsterPicture(parsed);
+                    picture = saved.key;
+                    pictureNote = saved.uploaded ? `Its picture was saved as the token picture <b>${saved.key}</b>.` : `It uses the token picture <b>${saved.key}</b> you already had.`;
+                }
+                catch(error)
+                {
+                    console.error(error);
+                    pictureNote = `Couldn't get its picture (${error.message}), so it uses the generic one.`;
+                }
+            }
+
+            let token = statBlockToPreset(parsed, picture);
             let list = window.top.parent.wholePre ?? {};
             let base = camelKey(parsed.name, "monster");
             let id = base;
@@ -2057,7 +2084,8 @@ function handlePasteStatBlock()
             await setDoc(`preset/${id}`, token);
             let folder = await saveMonsterFolder(parsed);
 
-            let notes = [`Saved <b>${parsed.name}</b> to Preset Tokens (HP ${token.maxHp}, AC ${token.AC}).`];
+            let notes = [`Saved <b>${parsed.name}</b> to Preset Tokens as <b>${id}</b> (HP ${token.maxHp}, AC ${token.AC}).`];
+            if(pictureNote){notes.push(pictureNote);}
             notes.push(`Folder <b>${parsed.name}</b> ${folder.created ? "created" : "updated"}: ${folder.spells} spell${folder.spells == 1 ? "" : "s"}, ${folder.abilities} abilit${folder.abilities == 1 ? "y" : "ies"}.`);
             if(folder.missing.length > 0){notes.push(`Not in the spell list or on Open5e, so left out: ${folder.missing.join(", ")}.`);}
             status(notes.join(" "));
@@ -2098,6 +2126,7 @@ function handlePasteStatBlock()
 
             box.value = data.text;
             let monster = parseStatBlock(data.text);
+            monster.image = data.image ?? null; //A picture the block's author uploaded, if any
             if(!monster.name || (!monster.hp && !monster.ac)){linkStatus("Loaded, but couldn't sort it. The text is in the paste box below: check it and click Sort it.", true); return;}
             linkStatus(`Loaded block ${id}.`);
             show(monster, "Sorted. Check the details below, then save.");
@@ -2177,6 +2206,40 @@ function handlePasteStatBlock()
     linkInput.onkeydown = (e) => {if(e.key == "Enter"){loadLink();}};
     searchBtn.onclick = search;
     searchInput.onkeydown = (e) => {if(e.key == "Enter"){search();}};
+}
+
+/**
+ * Saves a monster's picture (WorldAnvil / Open5e, fetched through the Worker since a page can't
+ * download pictures from another site) as a token picture, the same way Upload Image does:
+ * shrunk to 73px, stored at images/map/tokens/<name>-, listed in files/tokens and filed under the
+ * Monsters category (or an existing one like it). A picture with that name already there is reused.
+ * Resolves {key, uploaded}.
+ */
+async function saveMonsterPicture(parsed)
+{
+    let imgs = window.top.parent.imgs ?? {};
+    let key = `${camelKey(parsed.name, "monster")}-`;
+    if(imgs["tokens"]?.[key]){return {key, uploaded: false};}
+
+    let response = await fetch(`${STATBLOCK_RELAY}/image?url=${encodeURIComponent(parsed.image)}`);
+    if(!response.ok)
+    {
+        let data = await response.json().catch(() => ({}));
+        throw new Error(data.error ?? `the Worker answered ${response.status}`);
+    }
+
+    let blob = await response.blob();
+    let file = new File([blob], `${key}.${(blob.type.split("/")[1] ?? "png").replace("jpeg", "jpg")}`, {type: blob.type || "image/png"});
+    let small = await imageCompression(file, {maxSizeMB: 0.4, maxWidthOrHeight: 73, useWebWorker: true}); //Same as Upload Image's tokens
+    let snapshot = await uploadBytes(sRef(storage, `images/map/tokens/${key}`), small);
+    let url = await getDownloadURL(snapshot.ref);
+
+    let category = tokenCategoryList(imgs).find((c) => /monster|enem|creature|foe/i.test(c)) ?? "Monsters";
+    await setDoc(`files/tokens/${key}`, url);
+    await setDoc(`files/tokenCategories/${key}`, category);
+    (imgs["tokens"] ??= {})[key] = url; //Usable straight away
+    (imgs["tokenCategories"] ??= {})[key] = category;
+    return {key, uploaded: true};
 }
 
 /** "Arcane Guardian" -> "arcaneGuardian" (fallback if the name has no letters or numbers). */
@@ -2264,6 +2327,24 @@ function drawStatPreview(panel, p)
     let title = document.createElement("h4");
     title.textContent = `${p.name}${p.cr ? ` (CR ${p.cr})` : ""}`;
     panel.appendChild(title);
+
+    if(p.image) //Its own picture: offered as the token picture
+    {
+        let box = document.createElement("label");
+        box.classList = "statPicture";
+        let picture = document.createElement("img");
+        picture.src = p.image;
+        picture.alt = p.name;
+        picture.onerror = () => {box.remove();}; //Link that doesn't load: no offer
+        let tick = document.createElement("input");
+        tick.type = "checkbox";
+        tick.id = "statUsePicture";
+        tick.checked = true;
+        box.appendChild(picture);
+        box.appendChild(tick);
+        box.appendChild(document.createTextNode(" Use this picture for the token"));
+        panel.appendChild(box);
+    }
 
     add("Type", [p.size, p.type, p.alignment].filter(Boolean).join(", "));
     add("AC", p.ac);

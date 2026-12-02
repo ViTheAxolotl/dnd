@@ -2453,3 +2453,16 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 /* Bullet lists ({@Choice}) in the spell card popup (spellText.js descriptionHtml) */
 .popupSpell .cardList { margin: 4px 0 4px 2.2em; padding: 0; }
 .popupSpell .cardList li { text-indent: 0; margin: 3px 0; padding-left: .3em; color: var(--ink); line-height: 1.6; }
+
+/* Paste Stat Block preview: the monster's own picture, offered as its token picture */
+#statPastePreview .statPicture { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 10px; cursor: pointer; }
+#statPastePreview .statPicture img { width: 73px; height: 73px; object-fit: cover; border-radius: 50%; border: 2px solid var(--brass-dim, #8a6d3b); }
+#statPastePreview .statPicture input { width: 20px; height: 20px; }
+
+/* DM Site token lists (Remove Token, Preset Tokens, Summons): the token's id on the left, next to its picture
+   (which sits in the row's left padding), and its buttons centred on the same line. The id and an empty
+   ::after share the space either side equally, so the buttons stay in the middle. */
+#story .tokenRow { display: flex; align-items: center; gap: 8px; }
+#story .tokenRow .tokenId { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; font-family: monospace; font-size: 1.05rem; }
+#story .tokenRow::after { content: ""; flex: 1 1 0; }
+#story .tokenRow .rowButton { margin: 0; flex: none; }
