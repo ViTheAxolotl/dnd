@@ -2466,3 +2466,24 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 #story .tokenRow .tokenId { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; font-family: monospace; font-size: 1.05rem; }
 #story .tokenRow::after { content: ""; flex: 1 1 0; }
 #story .tokenRow .rowButton { margin: 0; flex: none; }
+
+/* Import Entity preview as a form (dmSite.js drawStatPreview / readStatForm) */
+#statPastePreview.statForm .statGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; margin-bottom: 12px; }
+#statPastePreview.statForm .statField { display: flex; flex-direction: column; gap: 3px; margin: 0; text-align: left; }
+#statPastePreview.statForm .statField > span { font-weight: bold; font-size: .95rem; }
+#statPastePreview.statForm .statWide { grid-column: 1 / -1; margin: 10px 0; }
+#statPastePreview.statForm input:not([type=checkbox]), #statPastePreview.statForm textarea { width: 100%; padding: 5px 8px; }
+#statPastePreview.statForm .statScores { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 4px 0 8px; }
+#statPastePreview.statForm .statScores .statField { align-items: center; }
+#statPastePreview.statForm .statScores input { text-align: center; }
+#statPastePreview.statForm textarea { min-height: 70px; resize: vertical; }
+#statPastePreview.statForm .statLore { min-height: 110px; }
+#statPastePreview.statForm .statList { margin: 14px 0 6px; text-align: left; }
+#statPastePreview.statForm .statList h5 { margin: 0 0 6px; border-bottom: 1px solid var(--brass-dim, #8a6d3b); padding-bottom: 3px; }
+#statPastePreview.statForm .statEntry { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; margin-bottom: 10px; }
+#statPastePreview.statForm .statEntryName { font-weight: bold; }
+#statPastePreview.statForm .statEntryText { grid-column: 1 / -1; }
+#statPastePreview.statForm .statRemove { width: auto; min-width: 0; margin: 0; padding: 2px 12px; }
+#statPastePreview.statForm .statAdd { width: auto; margin: 0; padding: 4px 14px; }
+#statPastePreview.statForm .statNote { opacity: .8; font-size: .9rem; text-indent: 0; margin: 8px 0 0; }
+@media (max-width: 575px) { #statPastePreview.statForm .statScores { grid-template-columns: repeat(3, 1fr); } }

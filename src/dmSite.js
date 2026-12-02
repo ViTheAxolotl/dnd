@@ -2051,6 +2051,8 @@ function handlePasteStatBlock()
     saveBtn.onclick = async () =>
     {
         if(!parsed){return;}
+        parsed = readStatForm(preview, parsed); //Whatever was changed in the form
+        if(!parsed.name){status("It needs a name.", true); return;}
         saveBtn.disabled = true;
         status("Saving…");
 
@@ -2306,69 +2308,174 @@ async function saveMonsterFolder(parsed)
 }
 
 /**
- * Fills the preview panel with what the parser found. Text only: nothing pasted is run as HTML.
+ * Fills the preview panel with what was found, as a form: every field can be changed before
+ * saving (readStatForm reads it back). Text only: nothing pasted is run as HTML. Traits,
+ * actions and so on are one row each (name + text) with + Add / ✕ to add or remove one.
  */
 function drawStatPreview(panel, p)
 {
     panel.innerHTML = "";
     panel.style.display = "block";
-    let add = (label, value) =>
-    {
-        if(value === undefined || value === "" || (Array.isArray(value) && value.length == 0)){return;}
-        let row = document.createElement("p");
-        row.classList = "statRow";
-        let b = document.createElement("b");
-        b.textContent = label + ": ";
-        row.appendChild(b);
-        row.appendChild(document.createTextNode(value));
-        panel.appendChild(row);
-    };
+    panel.classList.add("statForm");
+    let make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 
-    let title = document.createElement("h4");
+    let title = make("h4");
     title.textContent = `${p.name}${p.cr ? ` (CR ${p.cr})` : ""}`;
     panel.appendChild(title);
 
     if(p.image) //Its own picture: offered as the token picture
     {
-        let box = document.createElement("label");
-        box.classList = "statPicture";
-        let picture = document.createElement("img");
-        picture.src = p.image;
-        picture.alt = p.name;
+        let box = make("label", {className: "statPicture"});
+        let picture = make("img", {src: p.image, alt: p.name});
         picture.onerror = () => {box.remove();}; //Link that doesn't load: no offer
-        let tick = document.createElement("input");
-        tick.type = "checkbox";
-        tick.id = "statUsePicture";
-        tick.checked = true;
+        let tick = make("input", {type: "checkbox", id: "statUsePicture", checked: true});
         box.appendChild(picture);
         box.appendChild(tick);
         box.appendChild(document.createTextNode(" Use this picture for the token"));
         panel.appendChild(box);
     }
 
-    add("Type", [p.size, p.type, p.alignment].filter(Boolean).join(", "));
-    add("AC", p.ac);
-    add("HP", p.hp ? `${p.hp}${p.hitDice ? ` (${p.hitDice})` : ""}` : "");
-    add("Speed", p.speed);
-    add("Abilities", Object.entries(p.abilities).map(([k, v]) => `${k.slice(0, 3).toUpperCase()} ${v.score} (${v.mod})`).join("  "));
-    add("Saving Throws", p.savingThrows);
-    add("Skills", p.skills);
-    add("Damage Vulnerabilities", p.damageVulnerabilities);
-    add("Damage Resistances", p.damageResistances);
-    add("Damage Immunities", p.damageImmunities);
-    add("Condition Immunities", p.conditionImmunities);
-    add("Senses", p.senses);
-    add("Languages", p.languages);
-    for(let s of p.spellcasting){add(`Spells, ${s.frequency}`, s.spells.join(", "));}
-    for(let t of p.traits){add(t.name, t.description);}
-    for(let [label, list] of [["Action", p.actions], ["Bonus Action", p.bonusActions], ["Reaction", p.reactions], ["Legendary Action", p.legendaryActions], ["Lair Action", p.lairActions]])
+    // --- Simple fields: label + box ---
+    let grid = make("div", {className: "statGrid"});
+    let field = (key, label, value, wide) =>
     {
-        for(let a of list ?? []){add(`${label} - ${a.name}`, a.description);}
+        let row = make("label", {className: `statField${wide ? " statWide" : ""}`});
+        row.appendChild(make("span", {textContent: label}));
+        let input = make("input", {value: value ?? ""});
+        input.dataset.key = key;
+        row.appendChild(input);
+        grid.appendChild(row);
+    };
+
+    field("name", "Name", p.name);
+    field("cr", "Challenge Rating", p.cr);
+    field("size", "Size", p.size);
+    field("type", "Type", p.type);
+    field("alignment", "Alignment", p.alignment);
+    field("ac", "Armor Class", p.ac);
+    field("acNote", "Armor (e.g. natural armor)", p.acNote);
+    field("hp", "Hit Points", p.hp);
+    field("hitDice", "Hit Dice", p.hitDice);
+    field("speed", "Speed", p.speed);
+    field("proficiency", "Proficiency Bonus", p.proficiency);
+    field("savingThrows", "Saving Throws", p.savingThrows);
+    field("skills", "Skills", p.skills);
+    field("damageVulnerabilities", "Damage Vulnerabilities", p.damageVulnerabilities);
+    field("damageResistances", "Damage Resistances", p.damageResistances);
+    field("damageImmunities", "Damage Immunities", p.damageImmunities);
+    field("conditionImmunities", "Condition Immunities", p.conditionImmunities);
+    field("senses", "Senses", p.senses);
+    field("languages", "Languages", p.languages);
+    field("environments", "Environments (comma separated)", (p.environments ?? []).join(", "));
+    panel.appendChild(grid);
+
+    // --- Ability scores: six number boxes (modifiers are worked out on save) ---
+    let scores = make("div", {className: "statScores"});
+    for(let ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"])
+    {
+        let cell = make("label", {className: "statField"});
+        cell.appendChild(make("span", {textContent: ability.slice(0, 3).toUpperCase()}));
+        let input = make("input", {type: "number", min: 1, max: 30, value: p.abilities?.[ability]?.score ?? ""});
+        input.dataset.ability = ability;
+        cell.appendChild(input);
+        scores.appendChild(cell);
     }
-    add("Source", p.source);
-    add("Lore", p.description);
-    add("Environments", p.environments?.join(", "));
-    add("Couldn't place", p.unsorted?.join(" | "));
+    panel.appendChild(scores);
+
+    // --- Spellcasting: one line per frequency ---
+    let spellBox = make("label", {className: "statField statWide"});
+    spellBox.appendChild(make("span", {textContent: "Spells (one line each, like \"At will: mage hand, light\" or \"1/day: fireball\")"}));
+    let spells = make("textarea", {className: "statSpells", value: (p.spellcasting ?? []).map((s) => `${s.frequency}: ${s.spells.join(", ")}`).join("\n")});
+    spellBox.appendChild(spells);
+    panel.appendChild(spellBox);
+
+    // --- Lists of name + text: traits, actions... ---
+    for(let [key, label] of [["traits", "Traits"], ["actions", "Actions"], ["bonusActions", "Bonus Actions"], ["reactions", "Reactions"], ["legendaryActions", "Legendary Actions"], ["lairActions", "Lair Actions"]])
+    {
+        let section = make("div", {className: "statList"});
+        section.dataset.key = key;
+        section.appendChild(make("h5", {textContent: label}));
+        let rows = make("div");
+        section.appendChild(rows);
+
+        let addRow = (entry) =>
+        {
+            let row = make("div", {className: "statEntry"});
+            let name = make("input", {className: "statEntryName", placeholder: "Name", value: entry?.name ?? ""});
+            let text = make("textarea", {className: "statEntryText", placeholder: "What it does", value: entry?.description ?? ""});
+            let remove = make("button", {className: "gridButton statRemove", textContent: "✕", title: `Remove this from ${label}`});
+            remove.onclick = () => row.remove();
+            row.appendChild(name);
+            row.appendChild(remove);
+            row.appendChild(text);
+            rows.appendChild(row);
+        };
+
+        for(let entry of p[key] ?? []){addRow(entry);}
+        let add = make("button", {className: "gridButton statAdd", textContent: `+ Add to ${label}`});
+        add.onclick = () => addRow(null);
+        section.appendChild(add);
+        panel.appendChild(section);
+    }
+
+    // --- Lore ---
+    let loreBox = make("label", {className: "statField statWide"});
+    loreBox.appendChild(make("span", {textContent: "Lore"}));
+    loreBox.appendChild(make("textarea", {className: "statLore", value: p.description ?? ""}));
+    panel.appendChild(loreBox);
+
+    if(p.source){panel.appendChild(make("p", {className: "statNote", textContent: `Source: ${p.source}`}));}
+    if(p.unsorted?.length){panel.appendChild(make("p", {className: "statNote", textContent: `Couldn't place (add these above if they matter): ${p.unsorted.join(" | ")}`}));}
+
+    //Typing in the name keeps the heading in step
+    let nameBox = grid.querySelector('input[data-key="name"]');
+    let crBox = grid.querySelector('input[data-key="cr"]');
+    let retitle = () => {title.textContent = `${nameBox.value.trim() || "(no name)"}${crBox.value.trim() ? ` (CR ${crBox.value.trim()})` : ""}`;};
+    nameBox.oninput = retitle;
+    crBox.oninput = retitle;
+}
+
+/**
+ * Reads the preview form back into a monster (the same shape parseStatBlock gives), keeping
+ * anything the form doesn't show (its picture, source).
+ */
+function readStatForm(panel, original)
+{
+    let out = {...original, abilities: {}, spellcasting: [], unsorted: []};
+
+    for(let input of panel.querySelectorAll(".statGrid input[data-key]"))
+    {
+        let value = input.value.replace(/\s+/g, " ").trim();
+        if(input.dataset.key == "environments"){out.environments = value ? value.split(",").map((e) => e.trim()).filter(Boolean) : [];}
+        else{out[input.dataset.key] = value;}
+    }
+
+    for(let input of panel.querySelectorAll(".statScores input[data-ability]"))
+    {
+        let score = parseInt(input.value);
+        if(!Number.isFinite(score)){continue;}
+        let mod = Math.floor((score - 10) / 2);
+        out.abilities[input.dataset.ability] = {score, mod: (mod >= 0 ? "+" : "") + mod};
+    }
+
+    for(let line of panel.querySelector(".statSpells").value.split("\n"))
+    {
+        let match = line.match(/^\s*([^:]+):\s*(.+)$/);
+        if(!match){continue;}
+        let spells = match[2].split(",").map((s) => s.trim()).filter(Boolean);
+        if(spells.length){out.spellcasting.push({frequency: match[1].trim(), spells});}
+    }
+
+    for(let section of panel.querySelectorAll(".statList"))
+    {
+        out[section.dataset.key] = [...section.querySelectorAll(".statEntry")].map((row) => ({
+            name: row.querySelector(".statEntryName").value.trim(),
+            description: row.querySelector(".statEntryText").value.trim(),
+        })).filter((entry) => entry.name || entry.description).map((entry) => ({name: entry.name || "Unnamed", description: entry.description}));
+    }
+
+    out.description = panel.querySelector(".statLore").value.trim();
+    return out;
 }
 
 /**
