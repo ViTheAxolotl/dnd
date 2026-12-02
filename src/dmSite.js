@@ -196,7 +196,7 @@ function makeToken(key)
 {
     let token = [document.createElement("div"), document.createElement("img"), document.createElement("img"), document.createElement("img")];
     token[0].id = `${key.id}-div`;
-    token[0].classList = "bg-oak-deep objectBorder";
+    token[0].classList = "bg-oak-deep objectBorder tokenCard"; //tokenCard: its picture is centred top to bottom (Styles.css)
     token[0].style.margin = "5px";
     token[0].style.position = "relative";
     token[0].style.minHeight = "calc(12vh + 10px)"; //Pictures are 12vh (Styles.css #story .tokens)
@@ -410,9 +410,13 @@ function handleEdit()
         txtFeilds[i].style.width = "75px";
         txtFeilds[i].id = names[i];
         txtFeilds[i].style.margin = "5px";
-        editDiv.appendChild(label);
-        editDiv.appendChild(txtFeilds[i]);
-        if(i == 0 || i == 1){editDiv.appendChild(pickers[i].button);}
+        //Label and box kept together, so a line break never leaves "xPos:" at the end of one line and its box on the next
+        let pair = document.createElement("span");
+        pair.classList = "editPair";
+        pair.appendChild(label);
+        pair.appendChild(txtFeilds[i]);
+        if(i == 0 || i == 1){pair.appendChild(pickers[i].button);}
+        editDiv.appendChild(pair);
     }
 
     txtFeilds[0].value = curCharacter.border;

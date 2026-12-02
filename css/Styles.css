@@ -2463,6 +2463,8 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
    (which sits in the row's left padding), and its buttons centred on the same line. The id and an empty
    ::after share the space either side equally, so the buttons stay in the middle. */
 #story .tokenId { display: block; text-align: left; font-family: monospace; font-size: 1.05rem; margin: 6px 0 2px; } /* In the edit form */
+#story .tokenCard > .tokens { top: 50%; transform: translateY(-50%); } /* Picture centred top to bottom, however tall the row gets */
+#story .editPair { display: inline-flex; align-items: center; white-space: nowrap; margin: 2px 4px; }   /* Label + box stay together */
 #story .tokenRow { display: flex; align-items: center; gap: 8px; }
 #story .tokenRow .tokenId { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; font-family: monospace; font-size: 1.05rem; }
 #story .tokenRow::after { content: ""; flex: 1 1 0; }
