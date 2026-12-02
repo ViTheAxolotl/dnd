@@ -20,25 +20,63 @@
     <div class="container">
       <div id = "siteList" class="row align-items-top">
         <div id = "story" class = "bg-oak text-parchment col-md-12 col-sm-12" style="text-align: center;">
-          <button id="add" class = "gridButton">Add Token</button>
-          <button id="remove" class = "gridButton">Remove Token</button>
-          <button id="pre" class = "gridButton">Preset Tokens</button>
-          <button id="sum" class = "gridButton">Summons</button>
-          <button id="quick" class = "gridButton">Quick Change Hp</button>
-          <button id="turnO" class = "gridButton">Turn Order</button>
-          <button id="changeMap" class = "gridButton">Change Map</button>
-          <button id="save" class = "gridButton">Save Map</button>
-          <button id="load" class = "gridButton">Load Map</button>
-          <button id="delete" class="gridButton">Delete Map</button>
-          <button id="interactive" class="gridButton">Interactive</button>
-          <button id="quest" class="gridButton">Quests</button>
-          <button id="generate" class="gridButton">Generate (Development)</button>
-          <button id="refresh" class="gridButton">Refresh Screens</button>
-          <button id="image" class="gridButton">Upload Image</button>
-          <button id="manageTokens" class="gridButton">Manage Tokens</button>
-          <button id="campaigns" class="gridButton">Campaigns</button>
-          <button id="paste" class="gridButton">Import Entity</button>
-          <button id="openPage" class="gridButton">Open Page</button>
+          <!-- The DM tools: four cards of tiles (dmSite.js init wires each tile by its button id) -->
+          <div id="dmMenu">
+            <header class="dmDesk">
+              <h3>Dungeon Master's Desk</h3>
+              <p id="dmCampaign" class="dmDeskCampaign"></p>
+            </header>
+            <div class="dmCards">
+              <section class="dmGroup">
+                <div class="dmGroupHead">
+                  <span class="dmBadge"><svg class="dmIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>
+                  <div><h4>Map</h4><p>The board and what's on it</p></div>
+                </div>
+                <div class="dmButtons">
+                  <button id="changeMap" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><b>Change Map</b><small>Pick the battle map</small></button>
+                  <button id="maps" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><b>Saved Maps</b><small>Save, load or delete boards</small></button>
+                  <button id="add" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><b>Add Token</b><small>Put a token on the map</small></button>
+                  <button id="remove" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><b>Edit / Remove Token</b><small>Change or delete a token</small></button>
+                </div>
+              </section>
+              <section class="dmGroup">
+                <div class="dmGroupHead">
+                  <span class="dmBadge"><svg class="dmIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h3l9 9M4 4v3l9 9M20 4h-3l-9 9M20 4v3l-9 9M14 17l3 3M17 14l3 3M10 17l-3 3M7 14l-3 3"/></svg></span>
+                  <div><h4>Session</h4><p>Running the fight and the story</p></div>
+                </div>
+                <div class="dmButtons">
+                  <button id="turnO" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/></svg><b>Turn Order</b><small>Initiative and rounds</small></button>
+                  <button id="quick" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><b>Quick Change Hp</b><small>Every token's HP at once</small></button>
+                  <button id="interactive" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l7 4V6L7 10z"/><path d="M17 9a4 4 0 0 1 0 6M8 14l1 5h2l-1-5"/></svg><b>Interactive</b><small>Send players a popup</small></button>
+                  <button id="quest" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h11a2 2 0 0 1 0 4h-2v10a2 2 0 0 1-2 2H6a2 2 0 0 1 0-4h2V6a2 2 0 0 1 2-2"/><path d="M11 9h3M11 12h3"/></svg><b>Quests</b><small>The party's quest log</small></button>
+                </div>
+              </section>
+              <section class="dmGroup">
+                <div class="dmGroupHead">
+                  <span class="dmBadge"><svg class="dmIcon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="7" rx="7" ry="3"/><path d="M5 7v4c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 11v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/></svg></span>
+                  <div><h4>Tokens &amp; Pictures</h4><p>Monsters, summons and art</p></div>
+                </div>
+                <div class="dmButtons">
+                  <button id="pre" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg><b>Preset Tokens</b><small>Ready-made monsters</small></button>
+                  <button id="sum" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><b>Summons</b><small>Tokens players can summon</small></button>
+                  <button id="paste" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7 9l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><b>Import Entity</b><small>From WorldAnvil or Open5e</small></button>
+                  <button id="pictures" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><b>Pictures</b><small>Upload or organise art</small></button>
+                </div>
+              </section>
+              <section class="dmGroup">
+                <div class="dmGroupHead">
+                  <span class="dmBadge"><svg class="dmIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></span>
+                  <div><h4>Site</h4><p>Campaigns and housekeeping</p></div>
+                </div>
+                <div class="dmButtons">
+                  <button id="campaigns" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6c3-1.2 6-1.2 9 1 3-2.2 6-2.2 9-1v13c-3-1-6-1-9 1-3-2-6-2-9-1z"/><path d="M12 7v13"/></svg><b>Campaigns</b><small>Switch or manage campaigns</small></button>
+                  <button id="refresh" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.7L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.7L20 16M20 20v-4h-4"/></svg><b>Refresh Screens</b><small>Reload players' pages</small></button>
+                  <button id="openPage" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><b>Open Page</b><small>This panel in a new tab</small></button>
+                  <button id="generate" class="gridButton dmTile"><svg class="dmTileIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l4 4v12H4V4z"/><path d="M12 10v6M9 13l3 3 3-3"/></svg><b>Generate (Development)</b><small>Download spell &amp; ability lists</small></button>
+                </div>
+              </section>
+            </div>
+          </div>
         </div>
       </div>
 	</div>

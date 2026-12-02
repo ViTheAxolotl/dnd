@@ -87,20 +87,12 @@ function init()
                 button.onclick = handleChangeMap;
                 break;
 
-            case "save":
+            case "maps":
                 fiveButtons.push(button);
-                button.onclick = handleSave;
+                button.onclick = handleSavedMaps;
                 break;
 
-            case "load":
-                fiveButtons.push(button);
-                button.onclick = handleLoad;
-                break;
 
-            case "delete":
-                fiveButtons.push(button);
-                button.onclick = handleDelete;
-                break;
             
             case "interactive":
                 fiveButtons.push(button);
@@ -122,9 +114,9 @@ function init()
                 button.onclick = handleRefresh;
                 break;
 
-            case "image":
+            case "pictures":
                 fiveButtons.push(button);
-                button.onclick = handleUploadImage;
+                button.onclick = handlePictures;
                 break;
 
             case "openPage":
@@ -132,10 +124,6 @@ function init()
                 button.onclick = handleOpenPage;
                 break;
 
-            case "manageTokens":
-                fiveButtons.push(button);
-                button.onclick = handleManageTokens;
-                break;
 
             case "campaigns":
                 fiveButtons.push(button);
@@ -201,7 +189,7 @@ function makeToken(key)
     token[0].style.position = "relative";
     token[0].style.minHeight = "calc(12vh + 10px)"; //Pictures are 12vh (Styles.css #story .tokens)
     token[0].style.minWidth = "82px";
-    token[0].style.paddingLeft = "calc(12vh + 20px)"; //Keeps every row of fields clear of the picture (which sits 5px in from the border)
+    token[0].style.paddingLeft = "calc(12vh + 25px)"; //Keeps every row of fields clear of the picture (which sits 10px in from the border)
     token[1].src = window.top.parent.imgs["tokens"][key.name];
     token[1].id = key.name;
     token[1].classList = `tokens ${key.name} char`;
@@ -1110,6 +1098,34 @@ function listSelect()
 }
 
 /**
+ * "Saved Maps": Save, Load and Delete in one place. Pick a saved board from the list to Load
+ * or Delete it, or Save the current map: under a new name typed in the box, or over the
+ * picked save when the box is empty.
+ */
+function handleSavedMaps()
+{
+    hideButtons();
+    div.appendChild(Object.assign(document.createElement("h3"), {textContent: "Saved Maps"}));
+    listSelect();
+
+    let nameLine = document.createElement("div"); //Label and box centred together
+    nameLine.style.textAlign = "center";
+    let label = createLabel("Save as");
+    label.style.margin = "5px";
+    let saveName = document.createElement("input");
+    saveName.id = "saveName";
+    saveName.style.margin = "5px";
+    saveName.placeholder = "New name (empty: overwrite the picked save)";
+    saveName.style.minWidth = "320px";
+    nameLine.appendChild(label);
+    nameLine.appendChild(saveName);
+    div.appendChild(nameLine);
+
+    let make = (text, action) => Object.assign(document.createElement("button"), {innerHTML: text, onclick: action});
+    addActions(make("Load", loadMap), make("Save", handleUploadeSave), make("Delete", deleteMap));
+}
+
+/**
  * "Save Map": pick an existing save to overwrite or type a new save name.
  */
 function handleSave()
@@ -1254,7 +1270,9 @@ function deleteMap()
 {
     let selectNames = document.getElementById("selectNames");
     let cName = "";
+    if(selectNames.selectedIndex < 0){return;}
     cName = selectNames[selectNames.selectedIndex].value;
+    if(!confirm(`Delete the saved map "${cName}"? This can't be undone.`)){return;}
 
     selectNames.remove(selectNames.selectedIndex);
     deleteDoc(cName);
@@ -1636,6 +1654,35 @@ function backupFavorites()
 }
 
 /**
+ * "Pictures": choose between uploading a picture (Upload Image) and organising or deleting the
+ * token pictures already there (Manage Tokens).
+ */
+function handlePictures()
+{
+    hideButtons();
+    let screen = document.createElement("div");
+    screen.id = "pictureChoice";
+    screen.appendChild(Object.assign(document.createElement("h3"), {textContent: "Pictures"}));
+
+    let pick = (text, note, action) =>
+    {
+        let button = Object.assign(document.createElement("button"), {className: "gridButton dmChoice"});
+        button.appendChild(Object.assign(document.createElement("b"), {textContent: text}));
+        button.appendChild(Object.assign(document.createElement("span"), {textContent: note}));
+        button.onclick = () => {screen.remove(); action();};
+        return button;
+    };
+
+    let choices = document.createElement("div");
+    choices.className = "dmButtons";
+    choices.appendChild(pick("Upload a Picture", "A token, map, item or popup picture", handleUploadImage));
+    choices.appendChild(pick("Manage Token Pictures", "Sort tokens into categories, or delete them", handleManageTokens));
+    screen.appendChild(choices);
+    screen.appendChild(addActions()); //Inside the screen, so it goes when a choice is picked
+    div.appendChild(screen);
+}
+
+/**
  * "Upload Image": a form to choose the type (token / push / item / map), a name and a file.
  */
 function handleUploadImage()
@@ -1931,7 +1978,13 @@ let campaignListData = {};   //campaignList: id -> {name}
 let loginsData = {};         //logins: Login -> true
 let livePlayers = {};        //campaigns/<live>/players: Login -> character
 
-onValue(dbRef("campaignList"), (snapshot) => {campaignListData = snapshot.val() ?? {}; refreshCampaignScreen();});
+onValue(dbRef("campaignList"), (snapshot) =>
+{
+    campaignListData = snapshot.val() ?? {};
+    refreshCampaignScreen();
+    let deskLine = document.getElementById("dmCampaign"); //The desk's heading names the campaign that's running
+    if(deskLine && campaign){deskLine.textContent = `Campaign: ${campaignName(campaign)}`;}
+});
 onValue(dbRef("logins"), (snapshot) => {loginsData = snapshot.val() ?? {}; refreshCampaignScreen();});
 onValue(dbRef(`campaigns/${campaign}/players`), (snapshot) => {livePlayers = snapshot.val() ?? {}; refreshCampaignScreen();});
 
@@ -3088,6 +3141,7 @@ function handleDone()
 function hideButtons()
 {
     getUser(); 
+    document.getElementById("dmMenu")?.remove(); //The group headings go with the buttons
 
     if(fiveButtons != [])
     {

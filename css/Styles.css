@@ -2463,7 +2463,7 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
    (which sits in the row's left padding), and its buttons centred on the same line. The id and an empty
    ::after share the space either side equally, so the buttons stay in the middle. */
 #story .tokenId { display: block; text-align: left; font-family: monospace; font-size: 1.05rem; margin: 6px 0 2px; } /* In the edit form */
-#story .tokenCard > .tokens { top: 50%; left: 5px; transform: translateY(-50%); } /* Picture centred top to bottom, 5px in from the border */
+#story .tokenCard > .tokens { top: 50%; left: 10px; transform: translateY(-50%); } /* Picture centred top to bottom, 10px in from the border */
 #story .editPair { display: inline-flex; align-items: center; white-space: nowrap; margin: 2px 4px; }   /* Label + box stay together */
 #story .tokenRow { display: flex; align-items: center; gap: 8px; }
 #story .tokenRow .tokenId { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; font-family: monospace; font-size: 1.05rem; }
@@ -2490,3 +2490,86 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 #statPastePreview.statForm .statAdd { width: auto; margin: 0; padding: 4px 14px; }
 #statPastePreview.statForm .statNote { opacity: .8; font-size: .9rem; text-indent: 0; margin: 8px 0 0; }
 @media (max-width: 575px) { #statPastePreview.statForm .statScores { grid-template-columns: repeat(3, 1fr); } }
+
+/* ---- The DM Site's desk (dmSite.html #dmMenu): a heading, then four cards of tool tiles ---- */
+#dmMenu { text-align: left; }
+
+#dmMenu .dmDesk { text-align: center; margin: 2px 0 16px; }
+#dmMenu .dmDesk h3 { margin: 0; font-size: 1.9rem; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+#dmMenu .dmDesk h3::before, #dmMenu .dmDesk h3::after { content: "\2726"; font-size: .9rem; color: var(--brass-dim); margin: 0 12px; vertical-align: middle; }
+#dmMenu .dmDeskCampaign { margin: 4px 0 0; text-indent: 0; color: var(--parchment); opacity: .75; font-style: italic; min-height: 1.2em; }
+
+#dmMenu .dmCards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+@media (max-width: 991px) { #dmMenu .dmCards { grid-template-columns: 1fr; } }
+
+/* A group: a raised card with a brass edge */
+#dmMenu .dmGroup
+{
+    position: relative;
+    padding: 14px 14px 16px;
+    border: 1px solid var(--brass-dim);
+    border-radius: 8px;
+    background:
+        radial-gradient(120% 80% at 0% 0%, rgba(201, 162, 74, .10), transparent 60%),
+        linear-gradient(180deg, #2c2119, #1e1611);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(233, 190, 92, .12), 0 6px 16px rgba(0, 0, 0, .45);
+}
+#dmMenu .dmGroup::before /* a thin brass rule along the top */
+{
+    content: "";
+    position: absolute;
+    left: 14px; right: 14px; top: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--brass), transparent);
+    opacity: .55;
+}
+
+#dmMenu .dmGroupHead { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+#dmMenu .dmGroupHead h4 { margin: 0; text-align: left; color: #e6c77e; font-size: 1.3rem; letter-spacing: .03em; }
+#dmMenu .dmGroupHead p { margin: 2px 0 0; text-indent: 0; font-size: .9rem; color: var(--parchment); opacity: .7; }
+#dmMenu .dmBadge
+{
+    flex: none;
+    display: grid; place-items: center;
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    border: 1px solid var(--brass);
+    background: radial-gradient(circle at 35% 30%, #4a3622, #1b140f 70%);
+    box-shadow: 0 0 0 3px #120d0a, 0 0 12px var(--brass-glow);
+    color: var(--brass);
+}
+#dmMenu .dmIcon { width: 24px; height: 24px; }
+#dmMenu svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The tools: tiles with an icon, a name and what they're for */
+#story .dmButtons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+#story .dmButtons .gridButton { width: 100%; margin: 0; }
+#story .dmButtons .dmTile
+{
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    grid-template-rows: auto auto;
+    column-gap: 10px;
+    align-items: center;
+    text-align: left;
+    padding: 10px 12px;
+    min-height: 64px;
+    border-radius: 6px;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+#story .dmButtons .dmTile .dmTileIcon { grid-row: 1 / span 2; width: 28px; height: 28px; color: #e6c77e; opacity: .9; }
+#story .dmButtons .dmTile b { font-weight: 600; font-size: 1.02rem; line-height: 1.15; }
+#story .dmButtons .dmTile small { font-size: .8rem; line-height: 1.2; opacity: .72; }
+#story .dmButtons .dmTile:hover, #story .dmButtons .dmTile:focus-visible
+{
+    transform: translateY(-2px);
+    border-color: var(--brass);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, .5), 0 0 0 1px var(--brass-glow), 0 0 14px var(--brass-glow);
+}
+#story .dmButtons .dmTile:hover .dmTileIcon { opacity: 1; }
+#story .dmButtons .dmTile:active { transform: translateY(0); }
+@media (max-width: 420px) { #story .dmButtons { grid-template-columns: 1fr; } }
+
+/* The Pictures choice: two big buttons with a line saying what each does */
+#story .dmButtons .dmChoice { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 14px 10px; }
+#story .dmButtons .dmChoice span { font-size: .9rem; opacity: .85; }
