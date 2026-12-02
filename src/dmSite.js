@@ -317,6 +317,10 @@ function handleEdit()
     let currentEOrD = document.getElementsByClassName("eOrD");
     let pickers = [];
 
+    //The list's one-line layout (id + buttons) doesn't suit the form: the row goes back to normal,
+    //with the id as a line above the fields
+    editDiv?.classList?.remove("tokenRow");
+
     if(currentEOrD.length > 0)
     {
         for(let i = 0; i < 2; i++)

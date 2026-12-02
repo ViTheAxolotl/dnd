@@ -2462,6 +2462,7 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 /* DM Site token lists (Remove Token, Preset Tokens, Summons): the token's id on the left, next to its picture
    (which sits in the row's left padding), and its buttons centred on the same line. The id and an empty
    ::after share the space either side equally, so the buttons stay in the middle. */
+#story .tokenId { display: block; text-align: left; font-family: monospace; font-size: 1.05rem; margin: 6px 0 2px; } /* In the edit form */
 #story .tokenRow { display: flex; align-items: center; gap: 8px; }
 #story .tokenRow .tokenId { flex: 1 1 0; min-width: 0; text-align: left; overflow-wrap: anywhere; font-family: monospace; font-size: 1.05rem; }
 #story .tokenRow::after { content: ""; flex: 1 1 0; }
