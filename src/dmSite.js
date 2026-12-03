@@ -849,7 +849,7 @@ function handleTurn()
     screen.appendChild(make("h3", {textContent: "Turn Order"}));
 
     let head = make("div", {className: "toHead"});
-    for(let text of ["Name", "Order", "Current turn", ""]){head.appendChild(make("span", {textContent: text}));}
+    for(let text of ["Name", "Order", "Current Turn", ""]){head.appendChild(make("span", {textContent: text}));}
     screen.appendChild(head);
 
     let rows = make("div", {id: "toRows"});
@@ -2797,8 +2797,11 @@ function drawLoginSections()
         {
             buttons.appendChild(makeRowButton(disabled ? "Enable" : "Disable", async () =>
             {
+                let firebaseNote = "";
+                try{await accountWorker("disable", {name, disabled : !disabled});}
+                catch(error){firebaseNote = ` (Firebase's own switch didn't change: ${error.code})`;}
                 await setDoc(`logins/${name}`, disabled ? true : "disabled");
-                listStatus(disabled ? `${name} can log in again.` : `${name} is disabled: they're logged out and can't log back in until you Enable them.`);
+                listStatus((disabled ? `${name} can log in again.` : `${name} is disabled: they're logged out and can't log back in until you Enable them.`) + firebaseNote, firebaseNote != "");
             }));
             let del = makeRowButton("Delete", () => toggle("delete"));
             del.classList.add("danger");
@@ -2867,6 +2870,7 @@ function loginPanel(name, kind, status)
             {
                 let full = current.value.trim() != "";
                 if(full){await withLogin(name, current.value, (user) => deleteUser(user));}
+                else{try{await accountWorker("disable", {name, disabled : true});}catch(e){}} //Can't delete it without the password, so switch it off
 
                 for(let id of new Set([...Object.keys(campaignListData), campaign]))
                 {
@@ -2875,7 +2879,7 @@ function loginPanel(name, kind, status)
 
                 await setDoc(`logins/${name}`, full ? null : "deleted");
                 openLoginPanel = null;
-                status(full ? `${name} is deleted.` : `${name} is deleted from the site and can't log in. (Without their password the Firebase account itself stays; you can remove it in the Firebase console under Authentication.)`);
+                status(full ? `${name} is deleted.` : `${name} is deleted from the site and their Firebase account is disabled. (Without their password the account itself stays; you can remove it in the Firebase console under Authentication.)`);
                 drawCampaigns();
             }
             catch(error){status(loginError(name, error), true);}
@@ -2904,29 +2908,39 @@ function loginPassword(password)
     return toTitleCase(password);
 }
 
-/** The password-reset Worker (password-worker.js on Cloudflare): sets a player's password without the old one. Only works for the DM. */
+/**
+ * The logins Worker (password-worker.js on Cloudflare): resets passwords without the old one,
+ * flips Firebase's disabled switch and makes new logins. Only works for the DM.
+ */
 const PASSWORD_RELAY = "https://password-reset.vitheaxolotl.workers.dev";
 
-/** Asks the password-reset Worker to set a new password, proving it's the DM with Vi's Firebase sign-in. */
-async function resetPassword(name, password)
+/** Sends a job (reset, disable or create) to the logins Worker, proving it's the DM with Vi's Firebase sign-in. */
+async function accountWorker(job, body)
 {
-    if(name == DM_LOGIN){throw {code : "no-password"};}
     let token = await auth.currentUser?.getIdToken();
     if(!token){throw {code : "Not signed in. Log in as Vi again."};}
 
     let response;
     try
     {
-        response = await fetch(`${PASSWORD_RELAY}/reset`, {
+        response = await fetch(`${PASSWORD_RELAY}/${job}`, {
             method: "POST",
             headers: {"Content-Type": "application/json", "Authorization": `Bearer ${token}`},
-            body: JSON.stringify({name, password}),
+            body: JSON.stringify(body),
         });
     }
-    catch(error){throw {code : "couldn't reach the password-reset Worker (is it set up?)"};}
+    catch(error){throw {code : "couldn't reach the logins Worker"};}
 
     let data = await response.json().catch(() => ({}));
-    if(!response.ok){throw {code : data.error ?? `the Worker answered ${response.status}`};}
+    if(!response.ok){throw {code : data.error ?? `the Worker answered ${response.status}`, exists : data.exists};}
+    return data;
+}
+
+/** Sets a player's new password through the logins Worker (no old password needed). */
+async function resetPassword(name, password)
+{
+    if(name == DM_LOGIN){throw {code : "no-password"};}
+    await accountWorker("reset", {name, password});
 }
 
 /** Signs in as a login on a second Firebase connection (so the DM stays signed in), runs action, signs out. */
@@ -3040,10 +3054,24 @@ async function createLogin(name, password, status)
 
     catch(error)
     {
-        if(error?.code == "auth/email-already-in-use")
+        if(error?.code == "auth/admin-restricted-operation") //Sign-ups are off in Firebase: the Worker makes it instead
         {
-            await setDoc(`logins/${name}`, true);
-            status(`${name} already has a login, so it's been added to the list.`);
+            try
+            {
+                await accountWorker("create", {name, password});
+                await setDoc(`logins/${name}`, true);
+                status(`Created login ${name}. Add them to a campaign under Players.`);
+            }
+            catch(workerError)
+            {
+                if(!workerError?.exists){status(`Couldn't create ${name}: ${workerError?.code ?? workerError}`, true); throw workerError;}
+                await reviveLogin(name, status);
+            }
+        }
+
+        else if(error?.code == "auth/email-already-in-use")
+        {
+            await reviveLogin(name, status);
         }
 
         else
@@ -3053,6 +3081,14 @@ async function createLogin(name, password, status)
             throw error;
         }
     }
+}
+
+/** A login that already exists in Firebase: list it again and turn its account back on (it may have been deleted from the site). */
+async function reviveLogin(name, status)
+{
+    try{await accountWorker("disable", {name, disabled : false});}catch(e){}
+    await setDoc(`logins/${name}`, true);
+    status(`${name} already has a login, so it's been added back to the list (with their old password; use Password to change it).`);
 }
 
 /** The site needs this picture (hidden tokens use it), so Manage Tokens never deletes it. */
@@ -3498,7 +3534,7 @@ function handleRefresh()
     //Each login in the live campaign (the page listens for the character they play there)
     let everyone = makeBox(REFRESH_ALL, "Everyone", "refreshAll");
     let players = Object.keys(livePlayers).filter((l) => l != DM_LOGIN && livePlayers[l]).sort((a, b) => a.localeCompare(b));
-    let boxes = [makeBox(DM_LOGIN, `${DM_LOGIN} (you)`, "refreshPlayer"), ...players.map((l) => makeBox(livePlayers[l], l, "refreshPlayer"))];
+    let boxes = [makeBox(DM_LOGIN, `${DM_LOGIN}`, "refreshPlayer"), ...players.map((l) => makeBox(livePlayers[l], l, "refreshPlayer"))];
 
     everyone.onchange = () => boxes.forEach((b) => b.checked = everyone.checked);
     boxes.forEach((b) => b.onchange = () => everyone.checked = boxes.length > 0 && boxes.every((x) => x.checked));
