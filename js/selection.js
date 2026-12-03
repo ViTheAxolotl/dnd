@@ -9,6 +9,10 @@
  *      (playerChar/<Player>/token), then sends them to the dashboard.
  * If they already had a token, its border, HP, title and map position are kept.
  *
+ * From the Account page (selection.html?campaign=<id>&char=<key>) it sets up the token of any
+ * of the login's characters in any campaign. The token only goes on that campaign's map if
+ * it's the character they play there; otherwise it's just saved with the character.
+ *
  * Custom images: "Manage Imgs" lets a player upload their own picture (file picker + Upload).
  * It's compressed in the browser, stored in Firebase Storage under images/map/tokens/, and
  * listed in files/tokens/<name>- in the Characters category. Token names end in "-".
@@ -17,7 +21,7 @@
 "use strict";
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, clenseInput, deleteDoc, reload, placeBefore, tokenCategory, CHARACTER_CATEGORY, dbRef, character, login, campaign, holdCampaignReload, blankCharacter, sampleStats, titleWithName, isValidKey, DM_LOGIN, storage } from './viMethods.js';
+import { toTitleCase, auth, database, setDoc, clenseInput, deleteDoc, reload, placeBefore, tokenCategory, CHARACTER_CATEGORY, dbRef, character, login, campaign, holdCampaignReload, blankCharacter, sampleStats, titleWithName, isValidKey, DM_LOGIN, storage, editCharacter, campaignOverride } from './viMethods.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js';
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
 
@@ -39,6 +43,7 @@ let firstRunCustom = true;
 let imgs = {};
 let oldToken = {};
 let isNewCharacter = false; //This login has no character in the live campaign yet
+let playingHere = true;     //The token is for the character this login plays (so it goes on the map)
 
 // This page sets the login's character itself, so it mustn't reload when that happens.
 holdCampaignReload();
@@ -100,12 +105,20 @@ onAuthStateChanged(auth, (user) =>
 function userLoggedIn()
 {
     //This login's character in the live campaign; a login with none yet makes one named after them
-    player = character ?? login;
+    player = editCharacter ?? character ?? login;
+    playingHere = player == (character ?? login);
     isNewCharacter = !wholeChars?.[player];
     oldToken = wholeChars?.[player]?.["token"] ?? null;
     init();
     charName.value = wholeChars?.[player]?.["charName"] ?? player;
     setUpCharacters();
+
+    if(editCharacter) //Opened from the Account page: say whose token this is
+    {
+        let note = document.createElement("h5");
+        note.textContent = `Token for ${wholeChars?.[player]?.["charName"] || player}` + (playingHere ? "" : " (saved with the character; it goes on the map when you play them)");
+        div.prepend(note);
+    }
 
     if(isNewCharacter) //Tell them why they're here
     {
@@ -504,7 +517,8 @@ function handleGoButton()
             <div class="tokenLoadingBar"><div></div></div>`;
         div.classList.add("center"); 
         div.appendChild(loading);
-        setTimeout(() => {window.location.href = `index.html`;}, 2000); //The dashboard (there's no map.html)
+        let back = editCharacter ? "account.html#characters" : "index.html"; //Back to My Characters, or the dashboard
+        setTimeout(() => {window.location.href = back;}, 2000);
     }
 }
 
@@ -530,8 +544,8 @@ function createChar(curCharacter, curBorder)
         char["isSummon"] = oldToken["isSummon"] ?? false;
 
         //Their old token had another id (e.g. named after an old picture): take it off the
-        //map, unless another character's token uses that id too
-        let oldId = oldToken["id"];
+        //map, unless another character's token uses that id too (only for the one they play)
+        let oldId = playingHere ? oldToken["id"] : null;
         let sharedId = Object.keys(wholeChars ?? {}).some((key) => key != player && wholeChars[key]?.["token"]?.["id"] == oldId);
         if(oldId && oldId != tokenId && isValidKey(oldId) && !sharedId && !["map", "spawnPoint"].includes(oldId))
         {
@@ -545,7 +559,7 @@ function createChar(curCharacter, curBorder)
         setDoc(`playerChar/${player}`, blankCharacter(player, sampleStats(wholeChars)));
     }
 
-    setDoc(`currentMap/${tokenId}`, char);
+    if(playingHere){setDoc(`currentMap/${tokenId}`, char);} //A backup's token waits until they play them
     setDoc(`playerChar/${player}/token`, char);
     setDoc(`playerChar/${player}/currentToken`, tokenId);
 

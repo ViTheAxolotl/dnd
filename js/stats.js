@@ -655,8 +655,9 @@ function updateStat()
 
     else if(["AC", "currentHp", "maxHp", "tempHp"].includes(this.id))
     {
-        setDoc(`playerChar/${parent.player}/token/${this.id}`, setTo);
-        setDoc(`currentMap/${parent.player}/${this.id}`, setTo);
+        //Only tokens that exist (a backup character opened from the Account page may have none, or not be on the map)
+        if(parent.wholeChar?.[parent.player]?.["token"]){setDoc(`playerChar/${parent.player}/token/${this.id}`, setTo);}
+        if(parent.wholeDB?.[parent.player]){setDoc(`currentMap/${parent.player}/${this.id}`, setTo);}
         this.style.minWidth = this.value.length + 2 + "ch";
     }
 

@@ -71,6 +71,11 @@ export let campaign = null;         //Id of the live campaign (null when nobody 
 export let login = null;            //Who is logged in, e.g. "Ben"
 export let character = null;        //Their character key in the live campaign, e.g. "Jane" (null = none yet)
 export let campaignPlayers = {};    //campaigns/<campaign>/players: login -> character
+// The Account page opens the sheet and token pages for any of a login's characters in any
+// campaign: "?campaign=<id>&char=<key>". Such a page works on that campaign (not the live
+// one) and doesn't follow the live campaign's reloads.
+export let campaignOverride = null; //The campaign from ?campaign=, or null
+export let editCharacter = null;    //The character from ?char=, if this login owns it there (else null)
 
 /**
  * The real database path for a path the site uses. Shared sections stay as they are;
@@ -134,6 +139,25 @@ if(signedInUser)
         campaign = campaign ?? DEFAULT_CAMPAIGN;
     }
 
+    let asked = new URLSearchParams(location.search);
+    let askedCampaign = asked.get("campaign");
+    if(askedCampaign && isValidKey(askedCampaign))
+    {
+        campaignOverride = askedCampaign;
+        campaign = askedCampaign;
+        try{campaignPlayers = (await get(ref(database, `campaigns/${campaign}/players`))).val() ?? {};}
+        catch(error){campaignPlayers = {};}
+
+        let askedChar = asked.get("char");
+        if(askedChar && isValidKey(askedChar))
+        {
+            let owned = false;
+            try{owned = login == DM_LOGIN || campaignPlayers[login] == askedChar || (await get(ref(database, `campaigns/${campaign}/characters/${login}/${askedChar}`))).val() == true;}
+            catch(error){}
+            if(owned){editCharacter = askedChar;}
+        }
+    }
+
     character = login == DM_LOGIN ? DM_LOGIN : (campaignPlayers[login] ?? null);
     window.campaign = campaign;
     window.login = login;
@@ -147,24 +171,27 @@ if(signedInUser)
         window.top.location.reload();
     });
 
-    // Everyone follows the DM's campaign switch
-    onValue(ref(database, "activeCampaign"), (snapshot) =>
+    if(!campaignOverride) //Pages opened for a chosen campaign stay on it
     {
-        if((snapshot.val() || DEFAULT_CAMPAIGN) != campaign){safeReload("the live campaign changed");}
-    });
+        // Everyone follows the DM's campaign switch
+        onValue(ref(database, "activeCampaign"), (snapshot) =>
+        {
+            if((snapshot.val() || DEFAULT_CAMPAIGN) != campaign){safeReload("the live campaign changed");}
+        });
 
-    // The DM changed which character this login plays here
-    onValue(ref(database, `campaigns/${campaign}/players/${login}`), (snapshot) =>
-    {
-        let now = login == DM_LOGIN ? DM_LOGIN : (snapshot.val() ?? null);
-        if(now != character && !window.campaignReloadHeld){safeReload("your character in this campaign changed");}
-    });
+        // The DM changed which character this login plays here
+        onValue(ref(database, `campaigns/${campaign}/players/${login}`), (snapshot) =>
+        {
+            let now = login == DM_LOGIN ? DM_LOGIN : (snapshot.val() ?? null);
+            if(now != character && !window.campaignReloadHeld){safeReload("your character in this campaign changed");}
+        });
 
-    // No character in this campaign yet: make one on the character selection page
-    let page = location.pathname.split("/").pop();
-    if(character == null && page != "selection.html" && page != "loginPage.html")
-    {
-        location.href = "selection.html";
+        // No character in this campaign yet: make one on the character selection page
+        let page = location.pathname.split("/").pop();
+        if(character == null && !["selection.html", "loginPage.html", "account.html", "sheet.html"].includes(page))
+        {
+            location.href = "selection.html";
+        }
     }
 }
 // Which ability score each skill uses (e.g. stealth -> Dexterity). Used when working out skill bonuses.

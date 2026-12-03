@@ -2689,3 +2689,15 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 #story .actionBtn.summonSwitch.on .switchDot { background: #b8ff9f; box-shadow: 0 0 8px #9cff7a; }
 #story .actionBtn.summonSwitch.off { background: linear-gradient(180deg, #7a2f2a, #521d1a); border-color: #c46a5f; color: #ffe3de; }
 #story .actionBtn.summonSwitch.off .switchDot { background: #3a1412; border: 2px solid #ff8a80; }
+
+/* Account page (account.html): My Characters and Change Password */
+#accountScreen { max-width: 760px; margin: 0 auto; padding: 6px 0 14px; }
+#accountScreen .accountSection h4 .loginBadge { font-size: .55em; vertical-align: middle; margin-left: 6px; }
+#accountScreen .loginList { margin: 8px 0; }
+#accountScreen .accountPasswords input { flex: 1 1 160px; min-width: 0; }
+
+/* Sheet page (sheet.html): a character's sheet opened from the Account page */
+#sheetHost { padding: 6px 0 14px; }
+.sheetHostBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.sheetHostBar .rowButton { margin: 0; }
+#sheetHost #statSheet { border: 1px solid var(--brass-dim); border-radius: 8px; background: transparent; }

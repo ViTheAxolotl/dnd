@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Required meta tags -->
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name = "keywords" content = "Character Sheet">
+    <link rel="icon" type="image/svg+xml" href="images/d20-icon.svg">
+    <link rel="icon" type="image/png" sizes="64x64" href="images/d20-icon.png">
+    <link rel="apple-touch-icon" href="images/d20-apple.png">
+
+    <!-- CSS -->
+    <link href="css/bootstrap.min.css" rel="stylesheet" />
+    <link href = "css/Styles.css" rel = "stylesheet" />
+
+    <title>Character Sheet</title>
+  </head>
+  
+  <body>
+    <nav class="navbar navbar-expand-lg bg-dark navbar-primary"> 
+        <script src="js/pageSetup.js" class="noParent" type="module"></script>
+    </nav>
+
+    <div class="container">
+      <div class="row align-items-top">
+        <div id = "header" class = "col-12 bg-oak-deep">
+          <h1 id = "sheetTitle">Character Sheet</h1><br>
+        </div>
+
+        <div id = "story" class = "bg-oak text-parchment col-md-12 col-sm-12">
+          <div id = "sheetHost">
+            <div class = "sheetHostBar">
+              <a href = "account.html#characters"><button class = "rowButton">&larr; My Characters</button></a>
+              <span id = "sheetWho" class = "campaignNote">Loading...</span>
+            </div>
+            <iframe id = "statSheet" title = "Character sheet"></iframe>
+          </div>
+        </div>
+    
+        <div id = "footer" class = "col-12 bg-oak-deep">
+        </div>
+      </div>
+	</div>
+
+     <!-- Bootstrap JavaScript Components-LOAD LAST -->
+     <script scr="js/bootstrap/scripts.js"></script>
+     <script src="js/bootstrap/bootstrap.bundle.min.js"></script>
+     <script src="js/sheetHost.js" type="module"></script>
+  </body>
+</html>

@@ -7,7 +7,8 @@
  * That first class is read below to build correct links and image paths.
  *
  * When Firebase reports the login state, the right-hand side of the navbar becomes
- * either the player's name (with a dropdown: Character Sheet, Logout) or a Login button.
+ * either the player's name (with a dropdown: Character Sheet, My Characters, Change Password,
+ * Logout) or a Login button.
  * The footer gets the copyright line.
  */
 
@@ -68,6 +69,8 @@ onAuthStateChanged(auth, (user) => {
             </a>
             <ul class="dropdown-menu bg-dark" style="right: 0; left: auto;" aria-labelledby="navbarScrollingDropdown">
                 <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}index.html#sheet">Character Sheet</a></li>
+                <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}account.html#characters">My Characters</a></li>
+                <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}account.html#password">Change Password</a></li>
                 <li class="nav-item"><a class="nav-link active" aria-current="page" id = "logoutButton">Logout</a></li>
             </ul>`;
         
