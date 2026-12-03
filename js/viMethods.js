@@ -20,7 +20,7 @@
 "use strict";
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getDatabase, ref, set, get, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { getStorage, uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import { descriptionHtml } from './spellText.js';
 
@@ -50,7 +50,7 @@ export let quickAction = false;
  *                                                                                      *
  *  The database root:                                                                  *
  *    files/            pictures, token categories... shared by every campaign          *
- *    logins/<Login>    every login the DM has set up (true)                            *
+ *    logins/<Login>    every login: true, "disabled" or "deleted" (both block sign-in) *
  *    campaignList/<id> {name}  every campaign                                          *
  *    activeCampaign    the id of the live campaign; everyone's pages follow it         *
  *    campaigns/<id>/   everything else for that campaign: currentMap, playerChar,      *
@@ -137,6 +137,15 @@ if(signedInUser)
     character = login == DM_LOGIN ? DM_LOGIN : (campaignPlayers[login] ?? null);
     window.campaign = campaign;
     window.login = login;
+
+    // The DM disabled or deleted this login on the Campaigns screen: sign out straight away
+    onValue(ref(database, `logins/${login}`), async (snapshot) =>
+    {
+        if(login == DM_LOGIN || !["disabled", "deleted"].includes(snapshot.val())){return;}
+        await signOut(auth);
+        if(window.top === window){alert(`The login ${login} has been ${snapshot.val()} by the DM.`);}
+        window.top.location.reload();
+    });
 
     // Everyone follows the DM's campaign switch
     onValue(ref(database, "activeCampaign"), (snapshot) =>

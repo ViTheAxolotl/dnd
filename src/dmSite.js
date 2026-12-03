@@ -14,7 +14,7 @@
  *                             (listed in lists/) or load a saved one
  *   Interactive               push a picture + text popup to every player
  *   Quests                    edit the quest list players see
- *   Refresh Screens           force one player's page to reload
+ *   Refresh Screens           reload the pages of the players you tick (or everyone)
  *   Upload Image              add a token/push/item/map picture to Firebase Storage
  *   Open Page                 open this panel in its own browser tab
  *
@@ -23,7 +23,7 @@
 
 import { ref, onValue, get } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
-import { getAuth, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell } from '../js/viMethods.js';
 import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
@@ -430,11 +430,12 @@ function handleEdit()
  * Builds a picture picker for the token form: a button showing the current choice and a
  * scrolling grid of every picture in imgs[kind] ("tokens" or "borders"). Picking one stores
  * its key in `input`, updates the button and the token preview, and closes the grid.
- * Opening one picker closes any other.
+ * Opening one picker closes any other. Outside the token form, pass {preview: false} and an
+ * onPick(key, url) to hear about the choice instead.
  */
-function makeImagePicker(fieldName, kind, input)
+function makeImagePicker(fieldName, kind, input, {preview = true, onPick = null} = {})
 {
-    let images = window.top.parent.imgs[kind];
+    let images = window.top.parent.imgs[kind] ?? {};
     let button = document.createElement("button");
     let panel = document.createElement("div");
 
@@ -484,14 +485,17 @@ function makeImagePicker(fieldName, kind, input)
 
         for(let img of panel.children){img.classList.toggle("picked", img.dataset.key == key);}
 
+        if(onPick){onPick(key, images[key]);}
+        if(!preview){return;}
+
         //Update the preview: child 0 is the picture, child 1 the border ring (see makeToken)
-        let preview = editDiv.childNodes[kind == "borders" ? 1 : 0];
-        if(preview && images[key])
+        let previewImg = editDiv.childNodes[kind == "borders" ? 1 : 0];
+        if(previewImg && images[key])
         {
             let hpLayer = editDiv.childNodes[2]; //makeToken fills the HP layer with the picture too, and it sits on top
-            if(kind == "tokens" && hpLayer && hpLayer.src == preview.src){hpLayer.src = images[key];}
-            preview.src = images[key];
-            preview.classList.remove("invisible");
+            if(kind == "tokens" && hpLayer && hpLayer.src == previewImg.src){hpLayer.src = images[key];}
+            previewImg.src = images[key];
+            previewImg.classList.remove("invisible");
         }
     }
 
@@ -803,181 +807,144 @@ function handleSummons()
 }
 
 /**
- * The Summons screen's Turn Summons On / Off switch.
+ * The Summons screen's on/off switch: green with a lit dot and "Summons: On" when players'
+ * summons appear with them on the map, red with "Summons: Off" when they don't. Click to flip it.
  */
 function makeSummonToggle()
 {
-    let changeIsSummons = document.createElement("button");
-    if(window.top.parent.wholeSummons["isSummonOn"]){changeIsSummons.innerHTML = "Turn Summons Off";}
-    else{changeIsSummons.innerHTML = "Turn Summons On";}
-    changeIsSummons.onclick = (event) => 
-        {
-            if(window.top.parent.wholeSummons["isSummonOn"]){changeIsSummons.innerHTML = "Turn Summons On"; setDoc(`playerChar/Vi/summons/isSummonOn`, false);}
-            else{changeIsSummons.innerHTML = "Turn Summons Off"; setDoc(`playerChar/Vi/summons/isSummonOn`, true);}
-        };
-    return changeIsSummons;
-}
+    let on = !!window.top.parent.wholeSummons?.["isSummonOn"];
+    let button = document.createElement("button");
+    button.classList.add("summonSwitch");
 
-/**
- * Adds one editable row to the turn-order tool: name, order number, "selected"
- * (true = it's their turn) and a Remove button.
- */
-function makeTORow(key)
-{
-    let TORow = [document.createElement("div"), ["Name", "Order", "Selected"], [document.createElement("h6"), document.createElement("input"), document.createElement("input"), document.createElement("button")]];
-    TORow[0].id = `${key.charName}-div`;
-    TORow[0].classList = "bg-stone objectBorder center toRow";
-
-    for(let i = 0; i < 3; i++)
+    let paint = () =>
     {
-        let group = document.createElement("span"); //"Label: box" kept together, with space around each group
-        group.classList = "toField";
-        let label = createLabel(TORow[1][i]);
-        label.style.margin = "0";
+        button.classList.toggle("on", on);
+        button.classList.toggle("off", !on);
+        button.innerHTML = `<span class="switchDot"></span>Summons: ${on ? "On" : "Off"}`;
+        button.title = on ? "Players' summons show up with them on the map. Click to turn them off." : "Players' summons are hidden. Click to turn them on.";
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+    };
 
-        TORow[2][i].id = `${TORow[1][i]}_${key.charName}`;
-        group.appendChild(label);
-        group.appendChild(TORow[2][i]);
-        TORow[0].appendChild(group);
-    }
-
-    TORow[2][3].innerHTML = "Remove";
-    TORow[2][3].classList = "rowButton";
-    TORow[2][3].onclick = removeFromTO;
-    TORow[2][3].id = `${key.charName}_Remove`;
-    TORow[0].appendChild(TORow[2][3]);
-    placeBefore(TORow[0], div.firstChild);
-}
-
-/**
- * Removes the listed keys from an object and returns it.
- */
-function DeleteKeys(myObj, array) 
-{
-    for (let index = 0; index < array.length; index++) 
+    button.onclick = () =>
     {
-        delete myObj[array[index]];
-    }
+        on = !on;
+        setDoc(`playerChar/Vi/summons/isSummonOn`, on);
+        paint();
+    };
 
-    return myObj;
+    paint();
+    return button;
 }
 
 /**
- * Remove button on a turn-order row: drops that character from the list being edited.
- */
-function removeFromTO()
-{
-    let nodeName = this.id.replace("_Remove", "");
-
-    if(Object.keys(window.top.parent.wholeTO).includes(nodeName))
-    {
-        window.top.parent.wholeTO = DeleteKeys(window.top.parent.wholeTO, [nodeName]);
-    }
-
-    document.getElementById(`${nodeName}-div`).remove();
-}
-
-/**
- * Adds a new character to the turn order being edited (position 0, not selected).
- */
-function addTORow(rowName)
-{
-    if(window.top.parent.wholeTO == null){window.top.parent.wholeTO = {};}
-    let newRow = {charName : rowName, position : 0, selected : false};
-    window.top.parent.wholeTO[rowName] = newRow;
-    makeTORow(newRow);
-
-    let feilds = [document.getElementById(`Name_${rowName}`), document.getElementById(`Order_${rowName}`), document.getElementById(`Selected_${rowName}`)];
-            
-    feilds[0].innerHTML = newRow.charName;
-    feilds[1].value = newRow.position;
-    feilds[2].value = newRow.selected;
-}
-
-/**
- * "Turn Order": shows the current turn order as editable rows (after 1.5s, so the data
- * is fresh), plus a box and Add button for new rows and an Upload button.
+ * "Turn Order": every row in the turn order as editable boxes: Name, Order and a Current Turn
+ * choice (only one row can have it). + Add Row adds a blank row to fill in, Remove drops one,
+ * and Save writes the whole list (see uploadTO).
  */
 function handleTurn()
 {
     hideButtons();
-    setTimeout(() => 
-    {
-        if(window.top.parent.wholeTO != null)
-        {
-            for(let key of Object.keys(window.top.parent.wholeTO))
-            {
-                if(window.top.parent.wholeTO[key].charName)
-                {
-                    makeTORow(window.top.parent.wholeTO[key]);
-                    let feilds = [document.getElementById(`Name_${window.top.parent.wholeTO[key].charName}`), document.getElementById(`Order_${window.top.parent.wholeTO[key].charName}`), document.getElementById(`Selected_${window.top.parent.wholeTO[key].charName}`)]
-                    
-                    feilds[0].innerHTML = window.top.parent.wholeTO[key].charName;
-                    feilds[1].value = window.top.parent.wholeTO[key].position;
-                    feilds[2].value = window.top.parent.wholeTO[key].selected;
-                } 
-            }
-        }
-    
-        //New row: name box with a small Add button beside it
-        let newRowLine = document.createElement("div");
-        let rowName = document.createElement("input");
-        let addButton = makeRowButton("Add", function () {addTORow(rowName.value); rowName.value = "";});
-        newRowLine.style.textAlign = "center";
-        rowName.id = "newRow";
-        rowName.placeholder = "Name of New Row";
-        addButton.id = "AddTO";
-        newRowLine.appendChild(rowName);
-        newRowLine.appendChild(addButton);
-        div.appendChild(newRowLine);
+    let make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+    let screen = make("div", {id: "turnScreen"});
+    screen.appendChild(make("h3", {textContent: "Turn Order"}));
 
-        let uploadButton = document.createElement("button");
-        uploadButton.innerHTML = "Upload";
-        uploadButton.id = "UploadTO";
-        uploadButton.onclick = uploadTO;
-        addActions(uploadButton);
-    }, 1500);
+    let head = make("div", {className: "toHead"});
+    for(let text of ["Name", "Order", "Current turn", ""]){head.appendChild(make("span", {textContent: text}));}
+    screen.appendChild(head);
+
+    let rows = make("div", {id: "toRows"});
+    screen.appendChild(rows);
+
+    let addButton = make("button", {className: "rowButton toAdd", textContent: "+ Add Row"});
+    addButton.onclick = () =>
+    {
+        let row = addTORow(rows, {charName: "", position: nextTOPosition(rows), selected: "false"});
+        row.querySelector(".toName").focus();
+    };
+    screen.appendChild(addButton);
+
+    let status = make("p", {className: "toStatus"});
+    screen.appendChild(status);
+
+    let saveButton = make("button", {innerHTML: "Save"});
+    saveButton.onclick = () => uploadTO(rows, status, saveButton);
+    screen.appendChild(addActions(saveButton));
+    div.appendChild(screen);
+
+    //The current list, in order (it's read when the screen opens, so it's up to date)
+    let current = Object.entries(window.top.parent.wholeTO ?? {}).filter(([key, row]) => key != "Var" && row?.charName);
+    current.sort(([, a], [, b]) => (parseFloat(a.position) || 0) - (parseFloat(b.position) || 0));
+    for(let [, row] of current){addTORow(rows, row);}
+    if(current.length == 0){addButton.onclick();}
 }
 
 /**
- * Saves the edited turn order: clears currentTO/, writes each row, resets the turn
- * counter to 1 and clears every character's rage flag. Reloads after 4s.
+ * One editable turn-order row: Name, Order, a Current Turn choice and Remove.
  */
-function uploadTO()
+function addTORow(rows, row)
 {
-    temp = window.top.parent.wholeTO;
-    emptyTOCollection();
-    deleteDoc("currentTO/Var");
+    let make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+    let line = make("div", {className: "bg-stone objectBorder toRow"});
 
-    for(let key of Object.keys(temp))
-    {   
-        setTimeout(() => {uploadRowTO(key)}, 250);
-    }
+    let name = make("input", {className: "toName", placeholder: "Name", value: row?.charName ?? ""});
+    let order = make("input", {className: "toOrder", type: "number", min: 1, step: 1, value: row?.position ?? ""});
+    let pick = make("label", {className: "toCurrent", title: "Whose turn it is"});
+    let current = make("input", {type: "radio", name: "toCurrentTurn", checked: String(row?.selected) == "true"});
+    pick.appendChild(current);
+    pick.appendChild(make("span", {textContent: "Current"}));
+    let remove = make("button", {className: "rowButton", textContent: "Remove"});
+    remove.onclick = () => line.remove();
 
-    setDoc(`currentTO/Var/currentTurn`, 1);
+    for(let part of [name, order, pick, remove]){line.appendChild(part);}
+    rows.appendChild(line);
+    return line;
+}
 
-    for(let person of Object.keys(window.top.parent.wholeChar))
-    {
-        setDoc(`playerChar/${person}/rage`, false);
-    }
-
-    wait(4, handleDone);
+/** The next free Order number (one past the highest). */
+function nextTOPosition(rows)
+{
+    let numbers = [...rows.querySelectorAll(".toOrder")].map((box) => parseInt(box.value)).filter(Number.isFinite);
+    return numbers.length ? Math.max(...numbers) + 1 : 1;
 }
 
 /**
- * Writes one turn-order row from the form, plus an empty slot in currentTO/Var/<name>
- * where that character's running spells/abilities get tracked.
+ * Saves the turn order from the rows: replaces currentTO/ with them (blank rows are skipped),
+ * resets the turn counter to 1, gives each character an empty slot in currentTO/Var/<name> for
+ * tracking running spells and abilities, and clears everyone's rage flag. Names must be unique.
  */
-function uploadRowTO(key)
+async function uploadTO(rows, status, saveButton)
 {
-    setDoc(`currentTO/${key}`,
-    {
-        charName : document.getElementById(`Name_${temp[key].charName}`).innerHTML,
-        position : document.getElementById(`Order_${temp[key].charName}`).value,
-        selected : document.getElementById(`Selected_${temp[key].charName}`).value
-    });
+    let say = (text) => {status.textContent = text; status.classList.add("error");};
+    let entries = [];
 
-    setDoc(`currentTO/Var/${key}`, {"temp" : "temp"});
+    for(let line of rows.querySelectorAll(".toRow"))
+    {
+        let name = line.querySelector(".toName").value.replace(/\s+/g, " ").trim();
+        let position = line.querySelector(".toOrder").value.trim();
+        if(name == "" && position == ""){continue;} //An unused blank row
+        if(name == ""){say("Every row needs a name (or remove the empty one)."); return;}
+        if(/[.#$\[\]\/]/.test(name)){say(`"${name}": names can't have . # $ [ ] or / in them.`); return;}
+        if(!/^\d+$/.test(position)){say(`Give ${name} an Order number.`); return;}
+        if(entries.some((e) => e.charName.toLowerCase() == name.toLowerCase())){say(`${name} is in the list twice.`); return;}
+        entries.push({charName: name, position, selected: line.querySelector(".toCurrent input").checked ? "true" : "false"});
+    }
+
+    saveButton.disabled = true;
+    status.classList.remove("error");
+    status.textContent = "Saving…";
+
+    await deleteDoc("currentTO/"); //Var goes with it: the turn counter starts again
+    let saves = [setDoc("currentTO/Var/currentTurn", 1)];
+    for(let entry of entries)
+    {
+        saves.push(setDoc(`currentTO/${entry.charName}`, entry));
+        saves.push(setDoc(`currentTO/Var/${entry.charName}`, {"temp": "temp"}));
+    }
+    for(let person of Object.keys(window.top.parent.wholeChar ?? {})){saves.push(setDoc(`playerChar/${person}/rage`, false));}
+    await Promise.all(saves);
+
+    status.textContent = `Saved ${entries.length} row${entries.length == 1 ? "" : "s"}.`;
+    handleDone();
 }
 
 /**
@@ -1280,85 +1247,100 @@ function deleteMap()
 }
 
 /**
- * "Interactive": a form to push a popup to every player: text, an image link, or one of
- * the preset "push" pictures from the dropdown below.
+ * "Interactive": push a popup to every player: some text and a picture, picked from the push
+ * pictures, any token picture, or an image link. A preview shows what they'll see.
  */
 function handleInteractive()
 {
     hideButtons();
-    let labels = ["iText", "iURL"];
-    let elms = [document.createElement("input"), document.createElement("input")];
+    let make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+    let screen = make("div", {id: "interactiveScreen"});
+    screen.appendChild(make("h3", {textContent: "Send Players a Popup"}));
 
-    for(let i = 0; i < labels.length; i++)
+    let textBox = make("label", {className: "iField"});
+    textBox.appendChild(make("span", {textContent: "Text"}));
+    let text = make("textarea", {id: "iText", placeholder: "What the players should read (optional)"});
+    textBox.appendChild(text);
+    screen.appendChild(textBox);
+
+    // --- Where the picture comes from ---
+    let sourceBox = make("label", {className: "iField"});
+    sourceBox.appendChild(make("span", {textContent: "Picture"}));
+    let source = make("select", {id: "iSource"});
+    for(let [value, label] of [["none", "No picture"], ["push", "A popup picture"], ["tokens", "A token picture"], ["url", "An image link"]])
     {
-        let divider = document.createElement("span");
-        divider.style.display = "block";
+        source.appendChild(make("option", {value, textContent: label}));
+    }
+    sourceBox.appendChild(source);
+    screen.appendChild(sourceBox);
 
-        let label = createLabel(labels[i]);
-        label.style.padding = "5%";
-        elms[i].id = labels[i];
-        elms[i].type = "text";
-        
-        div.appendChild(label);
-        div.appendChild(elms[i]);
-        div.appendChild(divider);
+    let chosen = {url: ""}; //The picture that will be sent
+    let previewBox = make("figure", {className: "iPreview"});
+    let previewImg = make("img", {alt: "Preview"});
+    let previewNote = make("figcaption", {textContent: "No picture"});
+    previewImg.onerror = () => {previewImg.style.display = "none"; previewNote.textContent = "That picture didn't load. Check the link.";};
+    previewBox.appendChild(previewImg);
+    previewBox.appendChild(previewNote);
+    let show = (url, note) =>
+    {
+        chosen.url = url ?? "";
+        previewImg.style.display = chosen.url ? "" : "none";
+        if(chosen.url){previewImg.src = chosen.url;}
+        previewNote.textContent = note;
+    };
+    show("", "No picture");
+
+    // One picker per folder, plus a link box: only the chosen one shows
+    let parts = {};
+    for(let kind of ["push", "tokens"])
+    {
+        let input = make("input", {type: "hidden"});
+        let picker = makeImagePicker(`i${kind}`, kind, input, {preview: false, onPick: (key, url) => show(url, key)});
+        picker.button.innerHTML = `Choose a ${kind == "push" ? "popup" : "token"} picture &#9662;`;
+        let holder = make("div", {className: "iPart"});
+        holder.appendChild(picker.button);
+        holder.appendChild(picker.panel);
+        parts[kind] = {holder, input};
+        screen.appendChild(holder);
     }
 
-    let uploadButton = document.createElement("button");
-    uploadButton.innerHTML = "Upload";
-    uploadButton.onclick = handleUploadInteractive;
+    let urlHolder = make("div", {className: "iPart"});
+    let urlInput = make("input", {id: "iURL", type: "url", placeholder: "https://… (a link straight to a picture)"});
+    urlInput.oninput = () => {let url = urlInput.value.trim(); show(url, url ? "From the link" : "No picture");};
+    urlHolder.appendChild(urlInput);
+    parts["url"] = {holder: urlHolder};
+    screen.appendChild(urlHolder);
 
-    displayInteractive(addActions(uploadButton)); //Picture dropdown goes above the button row
+    source.onchange = () =>
+    {
+        for(let [kind, part] of Object.entries(parts)){part.holder.style.display = kind == source.value ? "" : "none";}
+        for(let picker of document.getElementsByClassName("imgPicker")){picker.classList.remove("open");}
+        if(source.value == "none"){show("", "No picture");}
+        else if(source.value == "url"){urlInput.oninput();}
+        else
+        {
+            let key = parts[source.value].input.value;
+            show(key ? window.top.parent.imgs[source.value]?.[key] : "", key || "Pick one above");
+        }
+    };
+    source.onchange();
+
+    screen.appendChild(previewBox);
+
+    let sendButton = make("button", {innerHTML: "Send"});
+    sendButton.onclick = () => handleUploadInteractive(text.value, chosen.url);
+    screen.appendChild(addActions(sendButton));
+    div.appendChild(screen);
 }
 
 /**
- * Builds the picture dropdown for the Interactive tool from files/push.
+ * Sends the popup: every player's page shows the text and picture (playerChar/Vi/interactive).
  */
-function displayInteractive(buttonRow)
+function handleUploadInteractive(text, image)
 {
-    let labels = ["Push"];
-    let selects = [document.createElement("div")];
-    
-    for(let i = 0; i < labels.length; i++)
-    {
-        let label = createLabel(labels[i]);
-
-        label.style.padding = "5%";
-        placeBefore(selects[i], buttonRow);
-        placeBefore(label, selects[i]);
-        selects[i].classList = "ddown ddownHide sDropdown";
-        selects[i].id = labels[i];
-        selects[i].style.width = "100%";
-
-        let dropBtn = document.createElement("button");
-        dropBtn.classList.add("dropbtn");
-        dropBtn.classList.add(labels[i]);
-        dropBtn.id = `${labels[i]}Button`;
-        dropBtn.onclick = handleShowSelect; //
-        placeBefore(dropBtn, selects[i]);
-
-        let selectDiv = document.createElement("div");
-        selectDiv.classList.add("ddown-content");
-        selectDiv.classList.add("large");
-        selects[i].appendChild(selectDiv);
-        selectDiv.id = `${labels[i]}Select`;
-
-        //Use the image list's own names; cutting a name out of a Firebase Storage address
-        //gave junk, so Upload saved "undefined" as the picture.
-        let pushImages = window.top.parent.imgs["push"] ?? {};
-
-        for(let name of Object.keys(pushImages))
-        {
-            let img = document.createElement("img");
-            img.src = pushImages[name];
-            img.onclick = changeSourceSelect; 
-            img.dataset.button = dropBtn.id;
-            img.dataset.name = name;
-            img.title = name;
-            img.onerror = function () {this.remove();};
-            selectDiv.appendChild(img);
-        }
-    }
+    if(!String(text ?? "").trim() && !image){alert("Add some text or a picture first."); return;}
+    setDoc("playerChar/Vi/interactive", {"image": `${image ?? ""}`, "text": `${text ?? ""}`});
+    handleDone();
 }
 
 /**
@@ -1530,69 +1512,6 @@ function handleQuest()
 }
 
 /**
- * A picture in the dropdown was clicked: show its name on the dropdown button.
- */
-function changeSourceSelect()
-{
-    let select = document.getElementById(this.dataset.button);
-    for(let img of Array.from(this.parentNode.getElementsByClassName("picked"))){img.classList.remove("picked");}
-    this.classList.add("picked");
-    select.innerHTML = this.dataset.name;
-    select.click();
-}
-
-/**
- * Opens or closes a picture dropdown (and closes any other open one).
- */
-function handleShowSelect()
-{
-    let divs = document.getElementsByClassName("sDropdown");
-
-    for(let div of divs)
-    {
-        if(div.id == this.classList[1])
-        {
-            if(div.classList.contains("ddownHide"))
-            {
-                div.classList.remove("ddownHide");
-                div.classList.add("ddownShow");
-            }
-        
-            else if(div.classList.contains("ddownShow"))
-            {
-                div.classList.remove("ddownShow");
-                div.classList.add("ddownHide");
-            }
-        }
-
-        else
-        {
-            div.classList.remove("ddownShow");
-            div.classList.add("ddownHide");
-        }
-    }
-    
-}
-
-/**
- * Sends the Interactive popup to everyone (playerChar/Vi/interactive). A picture picked
- * from the dropdown wins over a typed image link.
- */
-function handleUploadInteractive()
-{
-    let text = document.getElementById("iText");
-    let img = document.getElementById("iURL");
-    let select = document.getElementById("PushButton");
-    let src = img.value;
-
-    if(select.innerHTML != ""){src = window.top.parent.imgs["push"][select.innerHTML];}
-    let obj = {"image" : `${src}`, "text" : `${text.value}`};
-
-    setDoc("playerChar/Vi/interactive", obj);
-    handleDone();
-}
-
-/**
  * Development helper: copies the "Okami" character to create four test players.
  */
 function handleGenerate()
@@ -1654,15 +1573,15 @@ function backupFavorites()
 }
 
 /**
- * "Pictures": choose between uploading a picture (Upload Image) and organising or deleting the
- * token pictures already there (Manage Tokens).
+ * "Token Art": three choices, each its own screen: Upload a picture (token, map, item or popup),
+ * Categorize token pictures, or Delete token pictures.
  */
 function handlePictures()
 {
     hideButtons();
     let screen = document.createElement("div");
     screen.id = "pictureChoice";
-    screen.appendChild(Object.assign(document.createElement("h3"), {textContent: "Pictures"}));
+    screen.appendChild(Object.assign(document.createElement("h3"), {textContent: "Token Art"}));
 
     let pick = (text, note, action) =>
     {
@@ -1674,9 +1593,10 @@ function handlePictures()
     };
 
     let choices = document.createElement("div");
-    choices.className = "dmButtons";
-    choices.appendChild(pick("Upload a Picture", "A token, map, item or popup picture", handleUploadImage));
-    choices.appendChild(pick("Manage Token Pictures", "Sort tokens into categories, or delete them", handleManageTokens));
+    choices.className = "dmButtons dmChoices3";
+    choices.appendChild(pick("Upload", "Add a token, map, item or popup picture", handleUploadImage));
+    choices.appendChild(pick("Categorize", "Sort token pictures into categories", () => handleManageTokens("categorize")));
+    choices.appendChild(pick("Delete", "Remove token pictures for good", () => handleManageTokens("delete")));
     screen.appendChild(choices);
     screen.appendChild(addActions()); //Inside the screen, so it goes when a choice is picked
     div.appendChild(screen);
@@ -1798,24 +1718,25 @@ function handleUploadImage()
  * its link under files/<type>/<name>. Items also ask for a description.
  */
 /**
- * "Manage Tokens": sort token pictures into categories, or delete them. Show one category
- * (or All), click pictures to select them (click again to unselect), then either
- *   - choose where they go (an existing category or "+ New category…") and press Upload,
- *     which saves files/tokenCategories/<picture> = <category>, or
- *   - press Delete twice, which deletes each picture's image file from Firebase Storage
- *     and removes it from files/tokens and files/tokenCategories.
+ * Token Art's Categorize and Delete screens (opened from the Token Art choice). Both show one
+ * category (or All) and let you click pictures to select them (click again to unselect):
+ *   - "categorize": choose where they go (an existing category or "+ New category…") and press
+ *     Change, which saves files/tokenCategories/<picture> = <category>
+ *   - "delete": press Delete twice, which deletes each picture's image file from Firebase Storage
+ *     and removes it from files/tokens and files/tokenCategories
  */
-function handleManageTokens()
+function handleManageTokens(mode = "categorize")
 {
     hideButtons();
-    drawTokenCategories(ALL_CATEGORIES);
+    drawTokenCategories(ALL_CATEGORIES, mode);
 }
 
 /**
- * Draws (or redraws) the Token Categories screen, showing `showing` in the filter.
+ * Draws (or redraws) a Token Art screen ("categorize" or "delete"), showing `showing` in the filter.
  */
-function drawTokenCategories(showing)
+function drawTokenCategories(showing, mode = "categorize")
 {
+    let deleting = mode == "delete";
     document.getElementById("categoryScreen")?.remove();
     let screen = document.createElement("div");
     screen.id = "categoryScreen";
@@ -1823,9 +1744,13 @@ function drawTokenCategories(showing)
     let tokens = imgs["tokens"] ?? {};
     let names = Object.keys(tokens).sort((a, b) => a.localeCompare(b, undefined, {numeric: true, sensitivity: "base"}));
 
+    let title = document.createElement("h3");
+    title.textContent = deleting ? "Delete Token Art" : "Categorize Token Art";
     let help = document.createElement("p");
     help.classList = "categoryHelp";
-    help.innerHTML = "Click pictures to select them. To move them, choose a category below and press <b>Upload</b>. To remove them for good, press <b>Delete</b> twice.";
+    help.innerHTML = deleting
+        ? "Click the pictures to delete, then press <b>Delete</b> twice. This removes them for good."
+        : "Click pictures to select them, choose a category below and press <b>Change</b>.";
 
     //Top line: which category to show, how many are selected, select all / clear
     let topLine = document.createElement("div");
@@ -1887,7 +1812,7 @@ function drawTokenCategories(showing)
     moveLine.appendChild(moveChoice.newName);
 
     let upload = document.createElement("button");
-    upload.innerHTML = "Upload";
+    upload.innerHTML = "Change";
     upload.onclick = function ()
     {
         let picked = Array.from(grid.querySelectorAll("figure.picked"));
@@ -1903,7 +1828,7 @@ function drawTokenCategories(showing)
             imgs["tokenCategories"][cell.dataset.key] = category; //Show it straight away
         }
 
-        drawTokenCategories(filter.value); //Redraw so new categories show in the dropdowns
+        drawTokenCategories(filter.value, mode); //Redraw so new categories show in the dropdowns
     };
 
     //Delete: the first click arms it ("Click again to delete 3"), a second click within
@@ -1953,17 +1878,18 @@ function drawTokenCategories(showing)
         deleteBtn.disabled = false;
 
         if(failed.length > 0){alert(`Couldn't delete: ${failed.join(", ")}. Check the console for details.`);}
-        drawTokenCategories(filter.value);
+        drawTokenCategories(filter.value, mode);
     };
 
+    screen.appendChild(title);
     screen.appendChild(help);
     screen.appendChild(topLine);
     screen.appendChild(grid);
-    screen.appendChild(moveLine);
+    if(!deleting){screen.appendChild(moveLine);}
     div.appendChild(screen);
     filter.onchange();
     updateCount();
-    screen.appendChild(addActions(upload, deleteBtn)); //Keep the buttons inside the screen so a redraw replaces them
+    screen.appendChild(addActions(deleting ? deleteBtn : upload)); //Inside the screen so a redraw replaces them
 }
 
 /** Names a saved map can't use: they're the campaign's own sections (or shared ones). */
@@ -1975,7 +1901,8 @@ const RESERVED_MAP_NAMES = ["files", "logins", "campaignList", "activeCampaign",
  * ------------------------------------------------------------------------------------ */
 
 let campaignListData = {};   //campaignList: id -> {name}
-let loginsData = {};         //logins: Login -> true
+let loginsData = {};         //logins: Login -> true, "disabled" (can't sign in) or "deleted" (blocked and hidden)
+let openLoginPanel = null;   //{name, kind} of the Password/Delete panel open on the Campaigns screen
 let livePlayers = {};        //campaigns/<live>/players: Login -> character
 
 onValue(dbRef("campaignList"), (snapshot) =>
@@ -2080,7 +2007,7 @@ function handlePasteStatBlock()
     line.appendChild(saveBtn);
     line.appendChild(backBtn);
     section.appendChild(line);
-    let status = campaignStatus(section);
+    let topStatus = campaignStatus(section);
     screen.appendChild(section);
 
     let preview = document.createElement("div");
@@ -2088,24 +2015,54 @@ function handlePasteStatBlock()
     preview.classList = "bg-stone objectBorder";
     preview.style.display = "none";
     screen.appendChild(preview);
+
+    //A second Save (and the same status line) under the form, so a long monster doesn't mean scrolling back up
+    let bottomLine = document.createElement("div");
+    bottomLine.classList = "campaignLine statBottomSave";
+    bottomLine.style.display = "none";
+    let bottomSave = makeRowButton("Save", () => saveBtn.click());
+    bottomLine.appendChild(bottomSave);
+    let bottomStatus = document.createElement("p");
+    bottomStatus.classList = "campaignStatus";
+    let bottomHolder = document.createElement("div");
+    bottomHolder.appendChild(bottomLine);
+    bottomHolder.appendChild(bottomStatus);
+    screen.appendChild(bottomHolder);
+
+    let status = (text, isError) =>
+    {
+        topStatus(text, isError);
+        bottomStatus.innerHTML = text;
+        bottomStatus.classList.toggle("error", !!isError);
+    };
+
+    //Both Save buttons are on or off together, and the bottom one only shows with the form
+    let setSave = (disabled) =>
+    {
+        saveBtn.disabled = disabled;
+        bottomSave.disabled = disabled;
+        bottomLine.style.display = preview.style.display == "none" ? "none" : "";
+        if(preview.style.display == "none"){bottomStatus.innerHTML = "";}
+    };
     div.appendChild(screen);
 
-    box.oninput = () => {saveBtn.disabled = true;}; //Changed text needs sorting again
+    box.oninput = () => {setSave(true);}; //Changed text needs sorting again
 
     sortBtn.onclick = () =>
     {
         parsed = parseStatBlock(box.value);
-        saveBtn.disabled = true;
+        setSave(true);
 
         if(!parsed.name || (!parsed.hp && !parsed.ac))
         {
             preview.style.display = "none";
+            setSave(true);
             status("Couldn't find a name, HP or AC. Paste the whole stat block, starting from the name.", true);
             return;
         }
 
         drawStatPreview(preview, parsed);
-        saveBtn.disabled = false;
+        setSave(false);
         status("Sorted. Check the details below, then save.");
     };
 
@@ -2114,7 +2071,7 @@ function handlePasteStatBlock()
         if(!parsed){return;}
         parsed = readStatForm(preview, parsed); //Whatever was changed in the form
         if(!parsed.name){status("It needs a name.", true); return;}
-        saveBtn.disabled = true;
+        setSave(true);
         status("Saving…");
 
         try
@@ -2158,7 +2115,7 @@ function handlePasteStatBlock()
         {
             console.error(error);
             status(`Couldn't save: ${error.message}`, true);
-            saveBtn.disabled = false;
+            setSave(false);
         }
     };
 
@@ -2167,7 +2124,7 @@ function handlePasteStatBlock()
     {
         parsed = monster;
         drawStatPreview(preview, parsed);
-        saveBtn.disabled = false;
+        setSave(false);
         status(note);
         preview.scrollIntoView({behavior: "smooth", block: "start"});
     };
@@ -2705,7 +2662,7 @@ function drawCampaigns()
     let addLine = document.createElement("div");
     addLine.classList = "campaignLine";
     let addSelect = document.createElement("select");
-    let outside = Object.keys(loginsData).filter((l) => l != DM_LOGIN && !livePlayers[l]).sort((a, b) => a.localeCompare(b));
+    let outside = Object.keys(loginsData).filter((l) => l != DM_LOGIN && !livePlayers[l] && !loginBlocked(l)).sort((a, b) => a.localeCompare(b));
     if(outside.length == 0)
     {
         let option = document.createElement("option");
@@ -2745,6 +2702,40 @@ function drawCampaigns()
     players.appendChild(addLine);
     playersStatus = campaignStatus(players);
 
+    // --- Two columns: logins on the left, campaigns on the right ---
+    let columns = document.createElement("div");
+    columns.classList = "campaignColumns";
+    let loginCol = document.createElement("div");
+    loginCol.classList = "campaignColumn";
+    loginCol.innerHTML = "<h3 class='campaignColumnTitle'>Logins</h3>";
+    for(let section of drawLoginSections()){loginCol.appendChild(section);}
+    let campaignCol = document.createElement("div");
+    campaignCol.classList = "campaignColumn";
+    campaignCol.innerHTML = "<h3 class='campaignColumnTitle'>Campaigns</h3>";
+    campaignCol.appendChild(live);
+    campaignCol.appendChild(create);
+    campaignCol.appendChild(players);
+    columns.appendChild(loginCol);
+    columns.appendChild(campaignCol);
+
+    screen.appendChild(columns);
+    div.appendChild(screen);
+    screen.querySelectorAll(".campaignStatus").forEach((p, i) => {if(keepStatus[i]){p.innerHTML = keepStatus[i][0]; p.classList.toggle("error", keepStatus[i][1]);}});
+    screen.appendChild(addActions());
+}
+
+/** True when this login can't sign in (disabled or deleted from the site). */
+function loginBlocked(name)
+{
+    return loginsData[name] == "disabled" || loginsData[name] == "deleted";
+}
+
+/**
+ * The Logins column: make a new login, then every login with its
+ * Password, Disable/Enable and Delete buttons.
+ */
+function drawLoginSections()
+{
     // --- New login ---
     let newLogin = campaignSection("New login");
     let loginLine = document.createElement("div");
@@ -2756,7 +2747,7 @@ function drawCampaigns()
     loginPassInput.placeholder = "Password";
     loginPassInput.id = "newLoginPassword";
     let loginStatus;
-    let loginBtn = makeRowButton("Create login", async () =>
+    let loginBtn = makeRowButton("Create", async () =>
     {
         loginBtn.disabled = true;
         try{await createLogin(loginNameInput.value, loginPassInput.value, loginStatus); loginNameInput.value = ""; loginPassInput.value = "";}
@@ -2769,17 +2760,170 @@ function drawCampaigns()
     newLogin.appendChild(loginLine);
     let loginNote = document.createElement("p");
     loginNote.classList = "campaignNote";
-    loginNote.innerHTML = "They log in with this name and password on every campaign. Add them to a campaign above once it's made.";
+    loginNote.innerHTML = "They use this name and password in every campaign. Add them to a campaign under Players.";
     newLogin.appendChild(loginNote);
     loginStatus = campaignStatus(newLogin);
 
-    screen.appendChild(live);
-    screen.appendChild(create);
-    screen.appendChild(players);
-    screen.appendChild(newLogin);
-    div.appendChild(screen);
-    screen.querySelectorAll(".campaignStatus").forEach((p, i) => {if(keepStatus[i]){p.innerHTML = keepStatus[i][0]; p.classList.toggle("error", keepStatus[i][1]);}});
-    screen.appendChild(addActions());
+    // --- Every login ---
+    let list = campaignSection("Accounts");
+    let rows = document.createElement("div");
+    rows.classList = "loginList";
+    let listStatus;
+    let names = Object.keys(loginsData).filter((n) => loginsData[n] != "deleted");
+    if(!names.includes(DM_LOGIN)){names.push(DM_LOGIN);}
+    names.sort((a, b) => a == DM_LOGIN ? -1 : b == DM_LOGIN ? 1 : a.localeCompare(b));
+
+    for(let name of names)
+    {
+        let row = document.createElement("div");
+        row.classList = "loginRow";
+        let disabled = loginsData[name] == "disabled";
+        if(disabled){row.classList.add("disabled");}
+
+        let who = document.createElement("div");
+        who.classList = "loginWho";
+        let plays = name == DM_LOGIN ? "Dungeon Master" : livePlayers[name] ? `Plays ${livePlayers[name]}` : `Not in ${campaignName(campaign)}`;
+        let badge = name == DM_LOGIN ? "dm" : disabled ? "off" : "on";
+        let badgeText = {"dm" : "DM", "off" : "Disabled", "on" : "Active"}[badge];
+        who.innerHTML = `<span class="loginName">${name}</span><span class="loginBadge ${badge}">${badgeText}</span><span class="loginPlays">${plays}</span>`;
+        row.appendChild(who);
+
+        let buttons = document.createElement("div");
+        buttons.classList = "loginButtons";
+        let toggle = (kind) => {openLoginPanel = openLoginPanel?.name == name && openLoginPanel?.kind == kind ? null : {name, kind}; drawCampaigns();};
+        buttons.appendChild(makeRowButton("Password", () => toggle("password")));
+
+        if(name != DM_LOGIN)
+        {
+            buttons.appendChild(makeRowButton(disabled ? "Enable" : "Disable", async () =>
+            {
+                await setDoc(`logins/${name}`, disabled ? true : "disabled");
+                listStatus(disabled ? `${name} can log in again.` : `${name} is disabled: they're logged out and can't log back in until you Enable them.`);
+            }));
+            let del = makeRowButton("Delete", () => toggle("delete"));
+            del.classList.add("danger");
+            buttons.appendChild(del);
+        }
+
+        row.appendChild(buttons);
+        if(openLoginPanel?.name == name){row.appendChild(loginPanel(name, openLoginPanel.kind, (text, isError) => listStatus(text, isError)));}
+        rows.appendChild(row);
+    }
+
+    list.appendChild(rows);
+    listStatus = campaignStatus(list);
+    return [newLogin, list];
+}
+
+/**
+ * The panel under a login for changing its password or deleting it. Firebase only lets
+ * the site do this while signed in as that login, so it needs their current password.
+ */
+function loginPanel(name, kind, status)
+{
+    let panel = document.createElement("div");
+    panel.classList = "loginPanel";
+    let current = document.createElement("input");
+    current.type = "text";
+    current.placeholder = "Their current password";
+    current.classList = "loginCurrent";
+    current.autocomplete = "off";
+    panel.appendChild(current);
+
+    if(kind == "password")
+    {
+        let next = document.createElement("input");
+        next.type = "text";
+        next.placeholder = "New password";
+        next.classList = "loginNew";
+        next.autocomplete = "off";
+        panel.appendChild(next);
+        let save = makeRowButton("Change", async () =>
+        {
+            if(next.value.trim() == ""){status("Type the new password.", true); return;}
+            save.disabled = true;
+            try
+            {
+                await withLogin(name, current.value, (user) => updatePassword(user, loginPassword(next.value)));
+                openLoginPanel = null;
+                status(`${name}'s password is changed.`);
+                drawCampaigns();
+            }
+            catch(error){status(loginError(name, error), true);}
+            finally{save.disabled = false;}
+        });
+        panel.appendChild(save);
+    }
+
+    else
+    {
+        current.placeholder = "Their password (optional)";
+        let go = makeRowButton("Delete " + name, async () =>
+        {
+            if(!confirm(`Delete the login ${name}? They're taken out of every campaign (their characters are kept).`)){return;}
+            go.disabled = true;
+            try
+            {
+                let full = current.value.trim() != "";
+                if(full){await withLogin(name, current.value, (user) => deleteUser(user));}
+
+                for(let id of new Set([...Object.keys(campaignListData), campaign]))
+                {
+                    await deleteDoc(`campaigns/${id}/players/${name}`); //Only unlinks; characters stay
+                }
+
+                await setDoc(`logins/${name}`, full ? null : "deleted");
+                openLoginPanel = null;
+                status(full ? `${name} is deleted.` : `${name} is deleted from the site and can't log in. (Without their password the Firebase account itself stays; you can remove it in the Firebase console under Authentication.)`);
+                drawCampaigns();
+            }
+            catch(error){status(loginError(name, error), true);}
+            finally{go.disabled = false;}
+        });
+        go.classList.add("danger");
+        panel.appendChild(go);
+    }
+
+    let cancel = makeRowButton("Cancel", () => {openLoginPanel = null; drawCampaigns();});
+    panel.appendChild(cancel);
+    let note = document.createElement("p");
+    note.classList = "campaignNote";
+    note.innerHTML = kind == "password"
+        ? "Firebase only lets the site change a password while signed in as that login, so it needs their current one. Same rules as logging in (capitals don't matter)."
+        : "With their password the account is removed from Firebase too. Without it they're blocked and hidden here; making a login with the same name later brings back their old password.";
+    panel.appendChild(note);
+    return panel;
+}
+
+/** A password the way the login page sends it: padded to 6 with "." and title-cased. */
+function loginPassword(password)
+{
+    password = String(password ?? "");
+    while(password.length < 6){password += ".";}
+    return toTitleCase(password);
+}
+
+/** Signs in as a login on a second Firebase connection (so the DM stays signed in), runs action, signs out. */
+async function withLogin(name, password, action)
+{
+    if(String(password ?? "").trim() == ""){throw {code : "no-password"};}
+    let app = getApps().find((a) => a.name == "loginMaker") ?? initializeApp(firebaseConfig, "loginMaker");
+    let makerAuth = getAuth(app);
+    let credential = await signInWithEmailAndPassword(makerAuth, `${name}@ForgottenRealms.com`, loginPassword(password));
+    try{await action(credential.user);}
+    finally{if(makerAuth.currentUser){await signOut(makerAuth);}}
+}
+
+/** A readable message for a failed password change or delete. */
+function loginError(name, error)
+{
+    let code = error?.code ?? String(error);
+    if(code == "no-password"){return `Type ${name}'s current password.`;}
+    if(["auth/wrong-password", "auth/invalid-credential", "auth/invalid-login-credentials"].includes(code)){return `That isn't ${name}'s current password.`;}
+    if(code == "auth/user-not-found"){return `${name} has no Firebase account (it may already be deleted).`;}
+    if(code == "auth/too-many-requests"){return "Firebase has paused tries for a bit after too many wrong passwords. Try again in a few minutes.";}
+    console.error(error);
+    return `Couldn't do that for ${name}: ${code}`;
 }
 
 /**
@@ -3296,60 +3440,72 @@ function addToken()
 }
 
 /**
- * "Refresh Screens": choose a player whose page should reload.
+ * "Refresh Screens": tick the players whose pages should reload (or Everyone), then Refresh.
  */
 function handleRefresh()
 {
     hideButtons();
 
-    let playerSelect;
-    let upload;
+    let screen = document.createElement("div");
+    screen.id = "refreshScreen";
+    let section = campaignSection("Refresh Screens");
+    let help = document.createElement("p");
+    help.classList = "campaignNote";
+    help.innerHTML = "Tick whose page should reload. Your own page isn't reloaded.";
+    section.appendChild(help);
 
-    playerSelect = document.createElement("select");
-    playerSelect.id = "playerSelect";
-
-    let allOption = document.createElement("option");
-    allOption.value = REFRESH_ALL;
-    allOption.innerHTML = "All Players";
-    playerSelect.appendChild(allOption);
-    
-    for(let player of Object.keys(window.top.parent.wholeChar))
+    let list = document.createElement("div");
+    list.classList = "refreshList";
+    let makeBox = (value, text, cls) =>
     {
-        let playerOption = document.createElement("option");
-        playerOption.value = player;
-        playerOption.innerHTML = player;
-        playerSelect.appendChild(playerOption);
-    }
+        let label = document.createElement("label");
+        label.classList = "refreshItem " + cls;
+        let box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = value;
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(text));
+        list.appendChild(label);
+        return box;
+    };
 
-    upload = document.createElement("button");
-    upload.innerHTML = "Upload";
-    upload.onclick = handleRefreshUpload;
+    let everyone = makeBox(REFRESH_ALL, "Everyone", "refreshAll");
+    let players = Object.keys(window.top.parent.wholeChar ?? {}).filter((p) => p != DM_LOGIN).sort((a, b) => a.localeCompare(b));
+    let boxes = players.map((p) =>
+    {
+        let shown = window.top.parent.wholeChar[p]?.["charName"];
+        return makeBox(p, shown && shown != p ? `${p} (${shown})` : p, "refreshPlayer");
+    });
 
-    div.appendChild(playerSelect);
+    everyone.onchange = () => boxes.forEach((b) => b.checked = everyone.checked);
+    boxes.forEach((b) => b.onchange = () => everyone.checked = boxes.length > 0 && boxes.every((x) => x.checked));
+    section.appendChild(list);
+    let status = campaignStatus(section);
 
-    addActions(upload);
+    let refresh = document.createElement("button");
+    refresh.innerHTML = "Refresh";
+    refresh.onclick = () =>
+    {
+        let picked = boxes.filter((b) => b.checked).map((b) => b.value);
+        if(picked.length == 0 && !everyone.checked){status("Tick at least one player.", true); return;}
+        handleRefreshUpload(everyone.checked ? REFRESH_ALL : picked);
+        status(everyone.checked ? "Refreshing everyone's page." : `Refreshing ${picked.join(", ")}.`);
+    };
+
+    screen.appendChild(section);
+    div.appendChild(screen);
+    screen.appendChild(addActions(refresh));
 }
 
 /**
- * Writes that player's name to playerChar/Vi/playerRefresh; parent.js on their page sees
- * it, clears it and reloads.
+ * Asks pages to reload through playerChar/Vi/playerRefresh, which parent.js watches:
+ * {target: "All", at} for everyone, or {targets: [characters], at} for a few. The time
+ * stamp lets each page reload once (it remembers the last one it handled).
  */
-function handleRefreshUpload()
+function handleRefreshUpload(who)
 {
-    let playerToRefresh = document.getElementById("playerSelect").value;
-
-    if(playerToRefresh == REFRESH_ALL)
-    {
-        //Everyone reloads. The time stamp lets each page reload once (parent.js remembers the
-        //last one it handled), since no single player can clear it for everybody.
-        setDoc("playerChar/Vi/playerRefresh", {"target" : REFRESH_ALL, "at" : Date.now()});
-    }
-
-    else
-    {
-        setDoc("playerChar/Vi/playerRefresh", playerToRefresh);
-    }
-    alert("Done");
+    if(who == REFRESH_ALL){setDoc("playerChar/Vi/playerRefresh", {"target" : REFRESH_ALL, "at" : Date.now()});}
+    else{setDoc("playerChar/Vi/playerRefresh", {"targets" : who, "at" : Date.now()});}
 }
 
 init(); //Hook up the DM buttons
