@@ -2886,16 +2886,22 @@ function loginPanel(name, kind, status)
 
     else
     {
-        current.placeholder = "Their password (optional)";
+        current.remove(); //The Worker deletes it; no password needed
         let go = makeRowButton("Delete " + name, async () =>
         {
             if(!confirm(`Delete the login ${name}? They're taken out of every campaign (their characters are kept).`)){return;}
             go.disabled = true;
             try
             {
-                let full = current.value.trim() != "";
-                if(full){await withLogin(name, current.value, (user) => deleteUser(user));}
-                else{try{await accountWorker("disable", {name, disabled : true});}catch(e){}} //Can't delete it without the password, so switch it off
+                let full = true;
+                let why = "";
+                try{await accountWorker("delete", {name});}
+                catch(error) //The Worker couldn't, so at least switch the account off
+                {
+                    full = false;
+                    why = error?.code ?? String(error);
+                    try{await accountWorker("disable", {name, disabled : true});}catch(e){}
+                }
 
                 for(let id of new Set([...Object.keys(campaignListData), campaign]))
                 {
@@ -2904,7 +2910,7 @@ function loginPanel(name, kind, status)
 
                 await setDoc(`logins/${name}`, full ? null : "deleted");
                 openLoginPanel = null;
-                status(full ? `${name} is deleted.` : `${name} is deleted from the site and their Firebase account is disabled. (Without their password the account itself stays; you can remove it in the Firebase console under Authentication.)`);
+                status(full ? `${name} is deleted.` : `${name} is removed from the site and their Firebase account is disabled, but not deleted (${why}). You can remove it in the Firebase console under Authentication.`, !full);
                 drawCampaigns();
             }
             catch(error){status(loginError(name, error), true);}
@@ -2920,7 +2926,7 @@ function loginPanel(name, kind, status)
     note.classList = "campaignNote";
     note.innerHTML = kind == "password"
         ? (name == DM_LOGIN ? "Type your current password and the new one." : "Don't know their current password? Leave it blank and the new one is set through your password-reset Worker.") + " Same rules as logging in (capitals don't matter)."
-        : "With their password the account is removed from Firebase too. Without it they're blocked and hidden here; making a login with the same name later brings back their old password.";
+        : "Removes the account from Firebase and takes them out of every campaign. Their characters are kept.";
     panel.appendChild(note);
     return panel;
 }
