@@ -3498,7 +3498,7 @@ function handleRefresh()
     //Each login in the live campaign (the page listens for the character they play there)
     let everyone = makeBox(REFRESH_ALL, "Everyone", "refreshAll");
     let players = Object.keys(livePlayers).filter((l) => l != DM_LOGIN && livePlayers[l]).sort((a, b) => a.localeCompare(b));
-    let boxes = [makeBox(DM_LOGIN, `${DM_LOGIN} (you)`, "refreshPlayer"), ...players.map((l) => makeBox(livePlayers[l], l, "refreshPlayer"))];
+    let boxes = [makeBox(DM_LOGIN, `${DM_LOGIN}`, "refreshPlayer"), ...players.map((l) => makeBox(livePlayers[l], l, "refreshPlayer"))];
 
     everyone.onchange = () => boxes.forEach((b) => b.checked = everyone.checked);
     boxes.forEach((b) => b.onchange = () => everyone.checked = boxes.length > 0 && boxes.every((x) => x.checked));
