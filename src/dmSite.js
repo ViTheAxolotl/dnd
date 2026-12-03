@@ -2825,7 +2825,7 @@ function loginPanel(name, kind, status)
     panel.classList = "loginPanel";
     let current = document.createElement("input");
     current.type = "text";
-    current.placeholder = "Their current password";
+    current.placeholder = kind == "password" && name != DM_LOGIN ? "Current password (blank = reset)" : "Their current password";
     current.classList = "loginCurrent";
     current.autocomplete = "off";
     panel.appendChild(current);
@@ -2844,7 +2844,8 @@ function loginPanel(name, kind, status)
             save.disabled = true;
             try
             {
-                await withLogin(name, current.value, (user) => updatePassword(user, loginPassword(next.value)));
+                if(current.value.trim() == ""){await resetPassword(name, loginPassword(next.value));} //Forgotten: the DM's reset Worker
+                else{await withLogin(name, current.value, (user) => updatePassword(user, loginPassword(next.value)));}
                 openLoginPanel = null;
                 status(`${name}'s password is changed.`);
                 drawCampaigns();
@@ -2889,7 +2890,7 @@ function loginPanel(name, kind, status)
     let note = document.createElement("p");
     note.classList = "campaignNote";
     note.innerHTML = kind == "password"
-        ? "Firebase only lets the site change a password while signed in as that login, so it needs their current one. Same rules as logging in (capitals don't matter)."
+        ? (name == DM_LOGIN ? "Type your current password and the new one." : "Don't know their current password? Leave it blank and the new one is set through your password-reset Worker.") + " Same rules as logging in (capitals don't matter)."
         : "With their password the account is removed from Firebase too. Without it they're blocked and hidden here; making a login with the same name later brings back their old password.";
     panel.appendChild(note);
     return panel;
@@ -2901,6 +2902,31 @@ function loginPassword(password)
     password = String(password ?? "");
     while(password.length < 6){password += ".";}
     return toTitleCase(password);
+}
+
+/** The password-reset Worker (password-worker.js on Cloudflare): sets a player's password without the old one. Only works for the DM. */
+const PASSWORD_RELAY = "https://password-reset.vitheaxolotl.workers.dev";
+
+/** Asks the password-reset Worker to set a new password, proving it's the DM with Vi's Firebase sign-in. */
+async function resetPassword(name, password)
+{
+    if(name == DM_LOGIN){throw {code : "no-password"};}
+    let token = await auth.currentUser?.getIdToken();
+    if(!token){throw {code : "Not signed in. Log in as Vi again."};}
+
+    let response;
+    try
+    {
+        response = await fetch(`${PASSWORD_RELAY}/reset`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json", "Authorization": `Bearer ${token}`},
+            body: JSON.stringify({name, password}),
+        });
+    }
+    catch(error){throw {code : "couldn't reach the password-reset Worker (is it set up?)"};}
+
+    let data = await response.json().catch(() => ({}));
+    if(!response.ok){throw {code : data.error ?? `the Worker answered ${response.status}`};}
 }
 
 /** Signs in as a login on a second Firebase connection (so the DM stays signed in), runs action, signs out. */
@@ -3451,7 +3477,7 @@ function handleRefresh()
     let section = campaignSection("Refresh Screens");
     let help = document.createElement("p");
     help.classList = "campaignNote";
-    help.innerHTML = "Tick whose page should reload. Your own page isn't reloaded.";
+    help.innerHTML = "Tick whose page should reload. Everyone includes your own page.";
     section.appendChild(help);
 
     let list = document.createElement("div");
@@ -3469,13 +3495,10 @@ function handleRefresh()
         return box;
     };
 
+    //Each login in the live campaign (the page listens for the character they play there)
     let everyone = makeBox(REFRESH_ALL, "Everyone", "refreshAll");
-    let players = Object.keys(window.top.parent.wholeChar ?? {}).filter((p) => p != DM_LOGIN).sort((a, b) => a.localeCompare(b));
-    let boxes = players.map((p) =>
-    {
-        let shown = window.top.parent.wholeChar[p]?.["charName"];
-        return makeBox(p, shown && shown != p ? `${p} (${shown})` : p, "refreshPlayer");
-    });
+    let players = Object.keys(livePlayers).filter((l) => l != DM_LOGIN && livePlayers[l]).sort((a, b) => a.localeCompare(b));
+    let boxes = [makeBox(DM_LOGIN, `${DM_LOGIN} (you)`, "refreshPlayer"), ...players.map((l) => makeBox(livePlayers[l], l, "refreshPlayer"))];
 
     everyone.onchange = () => boxes.forEach((b) => b.checked = everyone.checked);
     boxes.forEach((b) => b.onchange = () => everyone.checked = boxes.length > 0 && boxes.every((x) => x.checked));
@@ -3487,9 +3510,10 @@ function handleRefresh()
     refresh.onclick = () =>
     {
         let picked = boxes.filter((b) => b.checked).map((b) => b.value);
+        let names = boxes.filter((b) => b.checked).map((b) => b.parentNode.textContent);
         if(picked.length == 0 && !everyone.checked){status("Tick at least one player.", true); return;}
         handleRefreshUpload(everyone.checked ? REFRESH_ALL : picked);
-        status(everyone.checked ? "Refreshing everyone's page." : `Refreshing ${picked.join(", ")}.`);
+        status(everyone.checked ? "Refreshing everyone's page." : `Refreshing ${names.join(", ")}.`);
     };
 
     screen.appendChild(section);

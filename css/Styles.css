@@ -2664,11 +2664,13 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 #turnScreen .toHead, #turnScreen .toRow
 {
     display: grid;
-    grid-template-columns: 1fr 90px 120px auto;
+    grid-template-columns: minmax(0, 1fr) 90px 120px 110px; /* Fixed last column so the labels line up with the rows */
     gap: 10px;
     align-items: center;
 }
-#turnScreen .toHead { padding: 0 12px 4px; font-weight: bold; text-align: left; }
+#turnScreen .toHead { padding: 0 12px 4px; border: 1px solid transparent; font-weight: bold; text-align: left; }
+#turnScreen .toHead span:nth-child(2) { text-align: center; }
+#turnScreen .toRow .rowButton { width: 100%; }
 #turnScreen .toRow { padding: 8px 12px; margin: 0 0 8px; }
 #turnScreen .toRow input:not([type=radio]) { width: 100%; padding: 5px 8px; }
 #turnScreen .toOrder { text-align: center; }

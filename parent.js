@@ -191,11 +191,10 @@ onValue(refreshRef, (snapshot) =>
 
     //"Refresh all players": {target: "All", at: <time>}. Nobody can clear it for everyone,
     //so each page remembers the last one it handled and reloads once. Old requests
-    //(over 5 minutes) are ignored, and the DM's own page isn't reloaded.
+    //(over 5 minutes) are ignored. Everyone includes the DM's own page.
     //A few players: {targets: [characters], at: <time>}, handled the same way.
     if(typeof data == "object" && (data.target == "All" || Array.isArray(data.targets)))
     {
-        if(window.player == "Vi"){return;}
         if(data.target != "All" && !data.targets.includes(window.player)){return;}
 
         let handled = null;
