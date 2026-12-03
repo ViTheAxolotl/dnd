@@ -849,7 +849,7 @@ function handleTurn()
     screen.appendChild(make("h3", {textContent: "Turn Order"}));
 
     let head = make("div", {className: "toHead"});
-    for(let text of ["Name", "Order", "Current turn", ""]){head.appendChild(make("span", {textContent: text}));}
+    for(let text of ["Name", "Order", "Current Turn", ""]){head.appendChild(make("span", {textContent: text}));}
     screen.appendChild(head);
 
     let rows = make("div", {id: "toRows"});
