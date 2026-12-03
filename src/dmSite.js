@@ -1940,6 +1940,31 @@ function handleCampaigns()
 {
     hideButtons();
     drawCampaigns();
+    syncFirebaseLogins();
+}
+
+let firebaseDisabled = {}; //Login -> true when its Firebase account is switched off
+
+/**
+ * Asks the logins Worker for every account in Firebase, adds any the site's list is missing
+ * (older logins made before the list existed) and notes which are switched off in Firebase.
+ */
+async function syncFirebaseLogins()
+{
+    let data;
+    try{data = await accountWorker("list", {});}
+    catch(error){console.warn("Couldn't list the Firebase logins:", error?.code ?? error); return;}
+
+    firebaseDisabled = {};
+    for(let account of data.logins ?? [])
+    {
+        let name = toTitleCase(account.name);
+        if(name == DM_LOGIN){continue;}
+        if(account.disabled){firebaseDisabled[name] = true;}
+        if(loginsData[name] === undefined){await setDoc(`logins/${name}`, account.disabled ? "disabled" : true);}
+    }
+
+    refreshCampaignScreen();
 }
 
 /** The stat block relay (statblock-worker.js on Cloudflare Workers): loads WorldAnvil blocks by link. Put your Worker's address here. */
@@ -2777,7 +2802,7 @@ function drawLoginSections()
     {
         let row = document.createElement("div");
         row.classList = "loginRow";
-        let disabled = loginsData[name] == "disabled";
+        let disabled = loginsData[name] == "disabled" || firebaseDisabled[name] == true;
         if(disabled){row.classList.add("disabled");}
 
         let who = document.createElement("div");
@@ -2798,7 +2823,7 @@ function drawLoginSections()
             buttons.appendChild(makeRowButton(disabled ? "Enable" : "Disable", async () =>
             {
                 let firebaseNote = "";
-                try{await accountWorker("disable", {name, disabled : !disabled});}
+                try{await accountWorker("disable", {name, disabled : !disabled}); firebaseDisabled[name] = !disabled;}
                 catch(error){firebaseNote = ` (Firebase's own switch didn't change: ${error.code})`;}
                 await setDoc(`logins/${name}`, disabled ? true : "disabled");
                 listStatus((disabled ? `${name} can log in again.` : `${name} is disabled: they're logged out and can't log back in until you Enable them.`) + firebaseNote, firebaseNote != "");
@@ -3086,7 +3111,7 @@ async function createLogin(name, password, status)
 /** A login that already exists in Firebase: list it again and turn its account back on (it may have been deleted from the site). */
 async function reviveLogin(name, status)
 {
-    try{await accountWorker("disable", {name, disabled : false});}catch(e){}
+    try{await accountWorker("disable", {name, disabled : false}); firebaseDisabled[name] = false;}catch(e){}
     await setDoc(`logins/${name}`, true);
     status(`${name} already has a login, so it's been added back to the list (with their old password; use Password to change it).`);
 }
