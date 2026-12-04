@@ -326,16 +326,13 @@ function passwordCard()
                 //Firebase only lets a browser do this soon after logging in; otherwise the logins Worker does it
                 if(error?.code != "auth/requires-recent-login"){throw error;}
                 await workerReset(user, password);
-
-                //That ends their old sign-in, so log them out now and have them use the new password
-                fields.forEach((f) => f.value = "");
-                say("Your password is changed. Log in again with the new one...");
-                await signOut(auth);
-                setTimeout(() => {window.location.href = "loginPage.html?account.html";}, 1500);
-                return;
             }
+
+            //Log them out so they sign back in with the new password
             fields.forEach((f) => f.value = "");
-            say("Your password is changed. Use the new one next time you log in.");
+            say("Your password is changed. Log in again with the new one...");
+            await signOut(auth);
+            setTimeout(() => {window.location.href = "loginPage.html?account.html";}, 1500);
         }
         catch(error)
         {
