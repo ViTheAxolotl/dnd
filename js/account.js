@@ -8,7 +8,7 @@
  *   - In every campaign they can make a new character (e.g. a backup for when one dies),
  *     open its Sheet (sheet.html) or set up its Token (selection.html), rename it, or delete
  *     a backup (never the one they're playing there).
- * Change Password: their current password, then the new one twice.
+ * Change Password: the new password twice (they're already signed in, so no old one).
  *
  * Data: campaigns/<id>/players/<login>      the character they play there
  *       campaigns/<id>/characters/<login>   every character they own there (key -> true)
@@ -17,7 +17,7 @@
 
 "use strict";
 import { get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
+import { updatePassword, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, login, character, campaign, DM_LOGIN, holdCampaignReload, blankCharacter, sampleStats, isValidKey } from './viMethods.js';
 
 holdCampaignReload(); //This page switches characters itself, then moves on
@@ -269,6 +269,20 @@ async function switchTo(key, say)
  *  Change Password                                                                     *
  * ------------------------------------------------------------------------------------ */
 
+/** The logins Worker (password-worker.js): lets a signed-in player set their own password. */
+const PASSWORD_RELAY = "https://password-reset.vitheaxolotl.workers.dev";
+
+async function workerReset(user, password)
+{
+    let response = await fetch(`${PASSWORD_RELAY}/reset`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "Authorization": `Bearer ${await user.getIdToken()}`},
+        body: JSON.stringify({name: user.email.split("@")[0], password}),
+    });
+    let data = await response.json().catch(() => ({}));
+    if(!response.ok){throw new Error(data.error ?? `the Worker answered ${response.status}`);}
+}
+
 /** A password the way the login page sends it: padded to 6 with "." and title-cased. */
 function loginPassword(password)
 {
@@ -285,20 +299,19 @@ function passwordCard()
 
     let line = document.createElement("div");
     line.classList = "campaignLine accountPasswords";
-    let fields = ["Current password", "New password", "New password again"].map((text) =>
+    let fields = ["New password", "New password again"].map((text) =>
     {
         let input = document.createElement("input");
         input.type = "password";
         input.placeholder = text;
-        input.autocomplete = text == "Current password" ? "current-password" : "new-password";
+        input.autocomplete = "new-password";
         line.appendChild(input);
         return input;
     });
-    let [current, next, again] = fields;
+    let [next, again] = fields;
 
     let change = button("Change password", async () =>
     {
-        if(current.value == ""){say("Type your current password.", true); return;}
         if(next.value.trim() == ""){say("Type a new password.", true); return;}
         if(next.value != again.value){say("The two new passwords don't match.", true); return;}
 
@@ -306,16 +319,28 @@ function passwordCard()
         try
         {
             let user = auth.currentUser;
-            await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, loginPassword(current.value)));
-            await updatePassword(user, loginPassword(next.value));
+            let password = loginPassword(next.value);
+            try{await updatePassword(user, password);}
+            catch(error)
+            {
+                //Firebase only lets a browser do this soon after logging in; otherwise the logins Worker does it
+                if(error?.code != "auth/requires-recent-login"){throw error;}
+                await workerReset(user, password);
+
+                //That ends their old sign-in, so log them out now and have them use the new password
+                fields.forEach((f) => f.value = "");
+                say("Your password is changed. Log in again with the new one...");
+                await signOut(auth);
+                setTimeout(() => {window.location.href = "loginPage.html?account.html";}, 1500);
+                return;
+            }
             fields.forEach((f) => f.value = "");
             say("Your password is changed. Use the new one next time you log in.");
         }
         catch(error)
         {
-            let code = error?.code ?? "";
-            if(["auth/wrong-password", "auth/invalid-credential", "auth/invalid-login-credentials"].includes(code)){say("Your current password isn't right.", true);}
-            else if(code == "auth/too-many-requests"){say("Too many tries. Wait a few minutes and try again.", true);}
+            let code = error?.code ?? error?.message ?? "";
+            if(code == "auth/too-many-requests"){say("Too many tries. Wait a few minutes and try again.", true);}
             else{console.error(error); say(`Couldn't change it: ${code || error}`, true);}
         }
         finally{change.disabled = false;}
