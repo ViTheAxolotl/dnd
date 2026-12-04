@@ -6,11 +6,14 @@
  * everything through window.top.parent, so this page plays the dashboard's part: it loads
  * that campaign's characters, map and pictures onto window (like parent.js does) with
  * window.player set to the chosen character, then opens the sheet in the frame.
+ *
+ * The + / - buttons zoom the sheet like the dashboard's Sheet tab, using (and saving) the
+ * zoom the player set there: zoomSheetLevel on the character they play in the live campaign.
  */
 
 "use strict";
 import { onValue, get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities } from './viMethods.js';
+import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities, setDoc, DM_LOGIN, DEFAULT_CAMPAIGN } from './viMethods.js';
 
 window.wholeChar = {};
 window.wholeDB = {};
@@ -30,6 +33,7 @@ else{start();}
 async function start()
 {
     window.player = editCharacter;
+    setUpZoom();
     let campaignName = (await get(ref(database, `campaignList/${campaign}/name`))).val() ?? campaign;
 
     fetch('src/spells.json').then((r) => r.json()).then((json) =>
@@ -65,4 +69,59 @@ async function start()
             frame.src = `stats.html?campaign=${encodeURIComponent(campaign)}`;
         }
     });
+}
+
+/* ---------- Zoom (same as the dashboard's Sheet tab) ---------- */
+
+/**
+ * Shows the sheet at `level`% zoom: the frame is scaled down from its top-left corner and made
+ * bigger by 100/level so it still fills the space; a negative bottom margin pulls the buttons
+ * back up under it. (Same as applySheetZoom in mapControler.js.)
+ */
+function applySheetZoom(level)
+{
+    if(!level){return;}
+    let scale = level / 100;
+    let layout = (100 / level) * 50 + 40;   //Height before scaling, in vh
+    let shown = layout * scale;             //Height it takes on screen
+
+    frame.style.transformOrigin = "left top";
+    frame.style.transform = `scale(${scale})`;
+    frame.style.width = `${100 / scale}%`;
+    frame.style.height = `${layout}vh`;
+    frame.style.marginBottom = `-${layout - shown}vh`;
+}
+
+/** Reads the player's sheet zoom (from their live character), keeps it in step, and hooks up + / -. */
+async function setUpZoom()
+{
+    let path = null; //Where the live dashboard keeps their zoom: campaigns/<live>/playerChar/<their character>/zoomSheetLevel
+    let level = 100;
+
+    try
+    {
+        let live = (await get(ref(database, "activeCampaign"))).val() || DEFAULT_CAMPAIGN;
+        let liveChar = login == DM_LOGIN ? DM_LOGIN : (await get(ref(database, `campaigns/${live}/players/${login}`))).val();
+        if(liveChar){path = `campaigns/${live}/playerChar/${liveChar}/zoomSheetLevel`;}
+    }
+    catch(error){console.warn("Couldn't find the sheet zoom:", error);}
+
+    if(path)
+    {
+        onValue(ref(database, path), (snapshot) =>
+        {
+            level = parseInt(snapshot.val()) || 100;
+            applySheetZoom(level);
+        });
+    }
+
+    let change = (step) =>
+    {
+        level = step > 0 ? Math.min(100, level + 10) : Math.max(30, level - 10);
+        applySheetZoom(level);
+        if(path){setDoc(path, level);} //campaigns/... paths aren't moved under a campaign
+    };
+
+    document.getElementById("sheetZoomIn").onclick = () => change(1);
+    document.getElementById("sheetZoomOut").onclick = () => change(-1);
 }

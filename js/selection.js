@@ -113,11 +113,16 @@ function userLoggedIn()
     charName.value = wholeChars?.[player]?.["charName"] ?? player;
     setUpCharacters();
 
-    if(editCharacter) //Opened from the Account page: say whose token this is
+    if(editCharacter) //Opened from the Account page: say whose token this is, with a way back
     {
+        let bar = document.createElement("div");
+        bar.classList = "sheetHostBar";
+        bar.innerHTML = `<a href="account.html#characters"><button class="rowButton">&larr; My Characters</button></a>`;
+
         let note = document.createElement("h5");
         note.textContent = `Token for ${wholeChars?.[player]?.["charName"] || player}` + (playingHere ? "" : " (saved with the character; it goes on the map when you play them)");
         div.prepend(note);
+        div.prepend(bar);
     }
 
     if(isNewCharacter) //Tell them why they're here

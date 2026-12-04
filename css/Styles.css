@@ -2701,3 +2701,4 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 .sheetHostBar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
 .sheetHostBar .rowButton { margin: 0; }
 #sheetHost #statSheet { border: 1px solid var(--brass-dim); border-radius: 8px; background: transparent; }
+#sheetHost .sheetZoom { margin-top: 8px; }
