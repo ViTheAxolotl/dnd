@@ -68,7 +68,6 @@ onAuthStateChanged(auth, (user) => {
                 <button class="link-primary bg-stone" style = "min-width: 70px;">${name}</button>
             </a>
             <ul class="dropdown-menu bg-dark" style="right: 0; left: auto;" aria-labelledby="navbarScrollingDropdown">
-                <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}index.html#sheet">Character Sheet</a></li>
                 <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}account.html#characters">My Characters</a></li>
                 <li class="nav-item"><a class="nav-link active" aria-current="page" href="${mainLocation}account.html#password">Change Password</a></li>
                 <li class="nav-item"><a class="nav-link active" aria-current="page" id = "logoutButton">Logout</a></li>
