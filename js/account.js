@@ -322,7 +322,6 @@ function passwordCard()
     });
     line.appendChild(change);
     card.insertBefore(line, card.lastChild);
-    card.insertBefore(paragraph("Same rules as logging in: capitals don't matter.", "campaignNote"), card.lastChild);
     return card;
 }
 
