@@ -192,6 +192,7 @@ function setUpCharacters()
         document.getElementById(`Max Hp`).value = oldToken["maxHp"];
         document.getElementById(`Current Hp`).value = oldToken["currentHp"];
         document.getElementById(`Temp Hp`).value = oldToken["tempHp"];
+        document.getElementById(`AC`).value = oldToken["AC"] ?? ""; //Keep their AC (it used to be left blank and reset to 10)
     }
 }
 
@@ -532,7 +533,7 @@ function createChar(curCharacter, curBorder)
     //The token's id is the character's key (Mistah), whatever picture they pick, so picking
     //a new picture updates their token instead of adding another. (The DM keeps theirs.)
     let tokenId = (player == DM_LOGIN && oldToken?.["id"]) ? oldToken["id"] : player;
-    let char = {border : curBorder, currentHp : `${document.getElementById("Current Hp").value}`, maxHp : `${document.getElementById("Max Hp").value}`, tempHp : document.getElementById("Temp Hp").value, map : "", id : tokenId, name : curCharacter, title : titleWithName("", player), xPos : "1", yPos : "A", isSummon : false, AC : document.getElementById("AC").value || "10"}; //Blank AC box -> 10
+    let char = {border : curBorder, currentHp : `${document.getElementById("Current Hp").value}`, maxHp : `${document.getElementById("Max Hp").value}`, tempHp : document.getElementById("Temp Hp").value, map : "", id : tokenId, name : curCharacter, title : titleWithName("", player), xPos : "1", yPos : "A", isSummon : false, AC : document.getElementById("AC").value || oldToken?.["AC"] || wholeChars?.[player]?.["stats"]?.["AC"] || "10"}; //Blank AC box -> their old AC, sheet AC, or 10
 
     if(oldToken != null || oldToken != undefined)
     {
