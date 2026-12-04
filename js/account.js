@@ -13,7 +13,7 @@
  * Data: campaigns/<id>/players/<login>      the character they play there
  *       campaigns/<id>/characters/<login>   every character they own there (key -> true)
  *       campaigns/<id>/playerChar/<key>     the characters themselves
- */
+ */ 
 
 "use strict";
 import { get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
