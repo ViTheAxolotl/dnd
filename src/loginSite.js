@@ -9,7 +9,7 @@
 
 "use strict";
 import { signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database } from '../js/viMethods.js';
+import { toTitleCase, auth, database, submitOnEnter } from '../js/viMethods.js';
 
 let url = window.location.href.split("/");
 let player;
@@ -27,6 +27,7 @@ function init()
     backBtn.onclick = handleBackBtn;
     loginBtn = document.getElementById("submit");
     loginBtn.onclick = handleLoginBtn;
+    submitOnEnter(document.body, loginBtn); //Enter in the name or password box logs in
 }
 
 /**

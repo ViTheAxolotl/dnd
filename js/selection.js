@@ -21,7 +21,7 @@
 "use strict";
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, clenseInput, deleteDoc, reload, placeBefore, tokenCategory, CHARACTER_CATEGORY, dbRef, character, login, campaign, holdCampaignReload, blankCharacter, sampleStats, titleWithName, isValidKey, DM_LOGIN, storage, editCharacter, campaignOverride } from './viMethods.js';
+import { toTitleCase, auth, database, setDoc, clenseInput, deleteDoc, reload, placeBefore, tokenCategory, CHARACTER_CATEGORY, dbRef, character, login, campaign, holdCampaignReload, blankCharacter, sampleStats, titleWithName, isValidKey, DM_LOGIN, storage, editCharacter, campaignOverride, submitOnEnter } from './viMethods.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js';
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
 
@@ -178,6 +178,7 @@ function setUpCharacters()
     addBorders();
     addHp();
     div.appendChild(go);
+    submitOnEnter(div, go); //Enter in the HP / AC boxes = Go!
 
     onValue(customsRef, (snapshot) => 
     {
@@ -316,6 +317,7 @@ function handleCustomImg()
     form.appendChild(nameInput);
     form.appendChild(buttons);
     form.appendChild(status);
+    submitOnEnter(form, uploadBtn); //Enter in the name box uploads
     div.appendChild(form);
 }
 

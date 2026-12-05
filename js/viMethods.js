@@ -584,6 +584,28 @@ export function shiftRow(row, offset)
 }
 
 /**
+ * Pressing Enter in a text box inside `container` clicks `button` (or the button a function
+ * returns), like a form's submit. Not in big text areas (Enter makes a new line there), and not
+ * when the button is disabled or gone. The innermost container wins, so a line can have its
+ * own button inside a screen that has another.
+ */
+export function submitOnEnter(container, button)
+{
+    if(!container){return;}
+    container.addEventListener("keydown", (e) =>
+    {
+        if(e.key != "Enter" || e.shiftKey || e.isComposing){return;}
+        let box = e.target;
+        if(box?.tagName != "INPUT" || ["checkbox", "radio", "file", "button", "submit", "color", "range"].includes(box.type)){return;}
+        let target = typeof button == "function" ? button() : button;
+        if(!target || target.disabled || !target.isConnected){return;}
+        e.preventDefault();
+        e.stopPropagation();
+        target.click();
+    });
+}
+
+/**
  * True if `key` can be used as a database key (Firebase doesn't allow . # $ [ ] / or blank).
  */
 export function isValidKey(key)

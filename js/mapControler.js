@@ -27,7 +27,7 @@
 "use strict";
 
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed } from './viMethods.js';
+import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -255,6 +255,7 @@ function setMainVaribles()
     actionBtn = document.getElementsByClassName("action");
     for(let aButton of actionBtn){aButton.onclick = handleShowActions;} //for each of the actions row
     rollDiceBtn = document.getElementById("rollDice").onclick = handleDiceRoll;
+    submitOnEnter(document.getElementById("rollDice").parentElement, document.getElementById("rollDice")); //Enter in the dice boxes rolls
     document.getElementById("quickAction").onclick = handleQuickAction;
 
     if(window.player != "Vi") //If player isn't me
@@ -3446,6 +3447,7 @@ function handleCustomsButton()
     
     placeBefore(newDiv, changeTokenBtn);
     placeBefore(cancelBtn, changeTokenBtn);
+    submitOnEnter(newDiv, changeTokenBtn); //Enter in the name box uploads
 }
 
 /**

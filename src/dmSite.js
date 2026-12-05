@@ -24,7 +24,7 @@
 import { ref, onValue, get } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell } from '../js/viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
 import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -424,6 +424,7 @@ function handleEdit()
     buttonRow.style.whiteSpace = "nowrap";
     buttons.forEach(em => {buttonRow.appendChild(em)});
     editDiv.appendChild(buttonRow);
+    if(!editDiv.dataset.enterHooked){editDiv.dataset.enterHooked = "1"; submitOnEnter(editDiv, () => document.getElementById("edit"));} //Enter = Upload
 }
 
 /**
@@ -635,6 +636,7 @@ function handleQuick()
             let upload = makeRowButton("Upload", quickUpdate);
             upload.id = window.top.parent.wholeDB[key].id;
             currentDiv.appendChild(upload);
+            submitOnEnter(currentDiv, upload); //Enter in the HP box saves that token
         }
     }
 
@@ -869,6 +871,7 @@ function handleTurn()
     let saveButton = make("button", {innerHTML: "Save"});
     saveButton.onclick = () => uploadTO(rows, status, saveButton);
     screen.appendChild(addActions(saveButton));
+    submitOnEnter(screen, saveButton); //Enter in any box saves the turn order
     div.appendChild(screen);
 
     //The current list, in order (it's read when the screen opens, so it's up to date)
@@ -1089,7 +1092,9 @@ function handleSavedMaps()
     div.appendChild(nameLine);
 
     let make = (text, action) => Object.assign(document.createElement("button"), {innerHTML: text, onclick: action});
-    addActions(make("Load", loadMap), make("Save", handleUploadeSave), make("Delete", deleteMap));
+    let saveBtn = make("Save", handleUploadeSave);
+    addActions(make("Load", loadMap), saveBtn, make("Delete", deleteMap));
+    submitOnEnter(nameLine, saveBtn); //Enter in the name box saves
 }
 
 /**
@@ -1116,6 +1121,7 @@ function handleSave()
     nameLine.appendChild(saveName);
     div.appendChild(nameLine);
     addActions(button);
+    submitOnEnter(nameLine, button);
 }
 
 /**
@@ -1330,6 +1336,7 @@ function handleInteractive()
     let sendButton = make("button", {innerHTML: "Send"});
     sendButton.onclick = () => handleUploadInteractive(text.value, chosen.url);
     screen.appendChild(addActions(sendButton));
+    submitOnEnter(screen, sendButton); //Enter in the link box sends (the text box keeps Enter for new lines)
     div.appendChild(screen);
 }
 
@@ -1711,6 +1718,7 @@ function handleUploadImage()
 
     // 8. Upload and Done share the tool's button row
     addActions(uploadBtn);
+    submitOnEnter(formWrapper, uploadBtn); //Enter in the name boxes uploads
 }
 
 /**
@@ -1890,6 +1898,7 @@ function drawTokenCategories(showing, mode = "categorize")
     filter.onchange();
     updateCount();
     screen.appendChild(addActions(deleting ? deleteBtn : upload)); //Inside the screen so a redraw replaces them
+    if(!deleting){submitOnEnter(screen, upload);} //Enter in the new category box = Change (never a delete)
 }
 
 /** Names a saved map can't use: they're the campaign's own sections (or shared ones). */
@@ -2036,6 +2045,7 @@ function handlePasteStatBlock()
     screen.appendChild(section);
 
     let preview = document.createElement("div");
+    submitOnEnter(preview, () => saveBtn); //Enter in the stat block form saves it
     preview.id = "statPastePreview";
     preview.classList = "bg-stone objectBorder";
     preview.style.display = "none";
@@ -2604,6 +2614,7 @@ function drawCampaigns()
     });
     createLine.appendChild(newName);
     createLine.appendChild(createBtn);
+    submitOnEnter(createLine, createBtn);
     create.appendChild(createLine);
     let createNote = document.createElement("p");
     createNote.classList = "campaignNote";
@@ -2653,6 +2664,7 @@ function drawCampaigns()
         charSelect.onchange = () => {nameInput.value = chars[charSelect.value]?.["charName"] ?? ""; nameInput.placeholder = charSelect.value;};
 
         let buttonCell = document.createElement("td");
+        submitOnEnter(row, () => buttonCell.firstChild); //Enter in the name box saves this player
         buttonCell.appendChild(makeRowButton("Save", () =>
         {
             let pick = charSelect.value;
@@ -2782,6 +2794,7 @@ function drawLoginSections()
     loginLine.appendChild(loginNameInput);
     loginLine.appendChild(loginPassInput);
     loginLine.appendChild(loginBtn);
+    submitOnEnter(loginLine, loginBtn);
     newLogin.appendChild(loginLine);
     let loginNote = document.createElement("p");
     loginNote.classList = "campaignNote";
@@ -2882,6 +2895,7 @@ function loginPanel(name, kind, status)
             finally{save.disabled = false;}
         });
         panel.appendChild(save);
+        submitOnEnter(panel, save);
     }
 
     else
