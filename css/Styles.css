@@ -2734,8 +2734,9 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 }
 
 /* Long-press works as right-click on phones (see viMethods.js), so the phone's own
-   long-press menu / picture menu / text selection is turned off where it's used */
-#gridMap, #gridMap *, .expertise, #Initiative, #initLabel
+   long-press menu / picture menu / text selection is turned off where it's used (not on
+   text boxes, so typing in them still works) */
+#gridMap, #gridMap *, .expertise, #initLabel
 {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
