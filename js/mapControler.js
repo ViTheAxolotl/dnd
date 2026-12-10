@@ -27,7 +27,7 @@
 "use strict";
 
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed } from './viMethods.js';
+import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -79,11 +79,14 @@ let favoriteRef;
  */
 export function setWholeInteractive(data)
 { 
-    if(!firstRun)
+    if(!firstRun) //On the first load, init() shows it once the page is set up
     {
         displayInteractive();
     }
 }
+
+/** How long a DM Interactive popup stays live after it's sent. */
+const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
 
 /**
  * parent.js calls this whenever character data changes. Updates the AC, infusion %
@@ -101,6 +104,7 @@ export function setWholeCharCont(data)
     {
         firstRun = false;
         init();
+        displayInteractive(); //A popup the DM sent in the last few minutes
     }
 
     if(window.wholeChar[window.player]["bardicInspo"])
@@ -255,6 +259,7 @@ function setMainVaribles()
     actionBtn = document.getElementsByClassName("action");
     for(let aButton of actionBtn){aButton.onclick = handleShowActions;} //for each of the actions row
     rollDiceBtn = document.getElementById("rollDice").onclick = handleDiceRoll;
+    submitOnEnter(document.getElementById("rollDice").parentElement, document.getElementById("rollDice")); //Enter in the dice boxes rolls
     document.getElementById("quickAction").onclick = handleQuickAction;
 
     if(window.player != "Vi") //If player isn't me
@@ -3446,6 +3451,7 @@ function handleCustomsButton()
     
     placeBefore(newDiv, changeTokenBtn);
     placeBefore(cancelBtn, changeTokenBtn);
+    submitOnEnter(newDiv, changeTokenBtn); //Enter in the name box uploads
 }
 
 /**
@@ -3539,22 +3545,44 @@ async function handleCreateCustom()
  */
 function displayInteractive()
 {
+    let data = window.wholeInteractive;
+    if(!data || (!data["image"] && !data["text"])){return;}
+
+    //Only popups sent in the last 5 minutes (older ones, and ones from before this had a
+    //time, are ignored), and each one only once on this device
+    let at = parseInt(data["at"]);
+    if(!at || Math.abs(Date.now() - at) > INTERACTIVE_LIFETIME){return;}
+    let seen = null;
+    try{seen = localStorage.getItem("interactiveSeen");}catch(e){}
+    if(seen == String(at)){return;}
+    try{localStorage.setItem("interactiveSeen", String(at));}catch(e){}
+
     let image = document.getElementById("viewToken");
     let text = document.getElementById("viewTitle");
+    let done = document.getElementById("hideCover");
     let viewDiv = document.getElementById("cover");
-    document.getElementById("hideCover").classList.remove("invisible");
-    viewDiv.classList = "";
-    viewDiv.style.zIndex = "1011";
-    viewDiv.style.opacity = .95;
-    text.classList.remove("invisible");
+    if(!image || !text || !done || !viewDiv){return;}
 
-    if(window.wholeInteractive["image"] != "")
+    //Set the popup up from scratch: only the picture, the text and Done
+    for(let elm of viewDiv.children[0].children){elm.classList.add("invisible");}
+    let quick = document.getElementById("quickDiv");
+    if(quick?.children[0]){quick.children[0].classList.add("invisible");}
+    document.getElementById("viewBorder")?.classList.add("invisible");
+    document.getElementById("viewHp")?.classList.add("invisible");
+
+    done.classList.remove("invisible");
+    text.classList.remove("invisible");
+    text.innerHTML = data["text"] ?? "";
+    image.removeAttribute("style");
+
+    if(data["image"])
     {
         image.classList.remove("invisible");
-        image.src = window.wholeInteractive["image"];
+        image.src = data["image"];
     }
-    
-    text.innerHTML = window.wholeInteractive["text"];
+
+    viewDiv.classList = "";
+    viewDiv.style.zIndex = "1011";
 }
 
 /**
