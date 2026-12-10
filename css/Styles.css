@@ -2706,3 +2706,38 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 .sheetHostBar .rowButton { margin: 0; }
 #sheetHost #statSheet { border: 1px solid var(--brass-dim); border-radius: 8px; background: transparent; }
 #sheetHost .sheetZoom { margin-top: 8px; }
+
+/* Top bar on phones (menu collapsed): logo | menu button | name, the menu button in the exact
+   middle and the logo and name the same distance from their edges. The opened menu drops
+   below the row. */
+@media (max-width: 991.98px)
+{
+    nav.navbar > .container-fluid { display: flex; flex-wrap: wrap; align-items: center; }
+    nav.navbar > .container-fluid > .navbar-brand:first-child { flex: 1 1 0; margin: 0; padding: 0; }
+    nav.navbar > .container-fluid > .navbar-toggler { order: 2; flex: 0 0 auto; }
+    nav.navbar > .container-fluid > #navbarScrollingDropdown,
+    nav.navbar > .container-fluid > .navbar-brand.ms-lg-auto
+    {
+        order: 3;
+        flex: 1 1 0;
+        display: flex;
+        justify-content: flex-end;
+        min-width: 0 !important;
+        margin: 0;
+        padding: 0 !important;
+        border: 0;
+    }
+    nav.navbar > .container-fluid > #navbarScrollingDropdown button,
+    nav.navbar > .container-fluid > .navbar-brand.ms-lg-auto button { margin: 0; }
+    nav.navbar > .container-fluid > .navbar-collapse { order: 4; }
+    nav.navbar > .container-fluid > .dropdown-menu { order: 5; }
+}
+
+/* Long-press works as right-click on phones (see viMethods.js), so the phone's own
+   long-press menu / picture menu / text selection is turned off where it's used */
+#gridMap, #gridMap *, .expertise, #Initiative, #initLabel
+{
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
