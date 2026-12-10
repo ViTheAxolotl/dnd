@@ -2220,6 +2220,10 @@ body.embedded #siteList > #story
  *  Done sits at the bottom in the middle.                                               *
  * ===================================================================================== */
 #coverBackdrop, #spellBackdrop { display: none; }
+/* Closed popups are taken out of the page completely. Only hiding them (visibility) wasn't
+   enough on iPhones: with their inner parts set visible for the layout, Safari/Chrome/Brave
+   on iOS still painted the closed popup's dark full-screen background over the page. */
+#cover.invisible, #spellFrame.invisible { display: none !important; }
 #cover:not(.invisible) ~ #coverBackdrop,
 #spellFrame:not(.invisible) ~ #spellBackdrop
 {
