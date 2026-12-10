@@ -788,22 +788,21 @@ function handleExit()
 function handleRightClickRoll(e, type)
 {
     let clicked = e.currentTarget.id
+    let note = "";
     let modifier;
     let mod;
 
     switch(type)
     {
         case "stat": 
-            if(e.currentTarget.innerHTML.includes("+"))
-            {
-                modifier = e.currentTarget.innerHTML.slice(e.currentTarget.innerHTML.indexOf("+"));
-            }
-            
-            else
-            {
-                modifier = e.currentTarget.innerHTML.slice(e.currentTarget.innerHTML.indexOf("-"));
-            }
+        {
+            //The label's text, e.g. "Perception: +6 (Expertise)": just the +6 (its page code isn't shown)
+            let label = e.currentTarget.textContent;
+            let found = label.match(/[+-]\s*\d+/);
+            modifier = found ? found[0].replace(/\s/g, "") : "+0";
+            if(/expertise/i.test(label)){note = " (Expertise)";}
             break;
+        }
 
         case "init":
             modifier = document.getElementById("Initiative").value;
@@ -822,10 +821,10 @@ function handleRightClickRoll(e, type)
 
     let random = Math.random();
     let roll = Math.floor(random * (20)) + mod + 1; //Gives random roll
-    let message = `${parent.player} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}.`;
+    let message = `${parent.player} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}${note}.`;
 
     sendDiscordMessage(message);
-    alert(`Rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}.`);
+    alert(`Rolled (${roll-mod})${modifier} = ${roll} for ${toTitleCase(clicked)}${note}.`); //(** is bold in Discord only)
 
     return false;
 }
