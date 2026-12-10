@@ -17,7 +17,7 @@
 "use strict"
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, reload, placeBefore, dbRef, character } from '../js/viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, reload, placeBefore, dbRef, character, submitOnEnter } from '../js/viMethods.js';
 
 let wholeNotes = {};
 let player;
@@ -133,6 +133,7 @@ function setAddScreen()
     let upload = document.getElementById("AddButton");
     upload.innerHTML = "Upload Notes";
     upload.onclick = addNote;
+    submitOnEnter(document.body, upload); //Enter in a note's title box uploads (the text boxes keep Enter for new lines)
 
     let createNew = document.createElement("button");
     createNew.innerHTML = "Create Note";

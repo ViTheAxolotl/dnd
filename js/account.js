@@ -18,7 +18,7 @@
 "use strict";
 import { get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { updatePassword, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, login, character, campaign, DM_LOGIN, holdCampaignReload, blankCharacter, sampleStats, isValidKey } from './viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, login, character, campaign, DM_LOGIN, holdCampaignReload, blankCharacter, sampleStats, isValidKey, submitOnEnter } from './viMethods.js';
 
 holdCampaignReload(); //This page switches characters itself, then moves on
 
@@ -129,6 +129,7 @@ function campaignCard(id)
     });
     line.appendChild(nameInput);
     line.appendChild(make);
+    submitOnEnter(line, make);
     card.insertBefore(line, card.lastChild);
     return card;
 }
@@ -343,6 +344,7 @@ function passwordCard()
         finally{change.disabled = false;}
     });
     line.appendChild(change);
+    submitOnEnter(line, change);
     card.insertBefore(line, card.lastChild);
     return card;
 }
