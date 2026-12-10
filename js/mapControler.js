@@ -3546,7 +3546,14 @@ async function handleCreateCustom()
 function displayInteractive()
 {
     let data = window.wholeInteractive;
-    if(!data || (!data["image"] && !data["text"])){return;}
+    if(!data || (!data["image"] && !data["text"])) //Cleared by the DM: close it if it's showing
+    {
+        if(document.getElementById("viewTitle") && !document.getElementById("cover")?.classList.contains("invisible") && !document.getElementById("viewTitle").classList.contains("invisible") && document.getElementById("viewBorder")?.classList.contains("invisible"))
+        {
+            document.getElementById("hideCover")?.click();
+        }
+        return;
+    }
 
     //Only popups sent in the last 5 minutes (older ones, and ones from before this had a
     //time, are ignored), and each one only once on this device

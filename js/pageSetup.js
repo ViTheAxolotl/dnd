@@ -33,6 +33,25 @@ let imageLocation;
 let jsaLocation;
 let mainLocation;
 
+// Troubleshooting: open any page with ?whatscovering in the address, then tap the screen.
+// It pops up which elements are on top at that spot (and does the middle of the screen
+// once on its own after 3 seconds). Does nothing without ?whatscovering.
+if(/whatscovering/i.test(location.search))
+{
+    let describe = (x, y) =>
+    {
+        let lines = document.elementsFromPoint(x, y).slice(0, 6).map((el) =>
+        {
+            let st = getComputedStyle(el);
+            return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${el.className && typeof el.className == "string" ? "." + el.className.trim().replace(/\s+/g, ".") : ""}` +
+                ` | pos:${st.position} z:${st.zIndex} vis:${st.visibility} disp:${st.display} op:${st.opacity} bg:${st.backgroundColor}`;
+        });
+        alert(`At ${Math.round(x)},${Math.round(y)} (screen ${innerWidth}x${innerHeight}):\n\n` + lines.join("\n\n"));
+    };
+    setTimeout(() => describe(innerWidth / 2, innerHeight / 2), 3000);
+    document.addEventListener("click", (e) => describe(e.clientX, e.clientY), true);
+}
+
 // Redraw the navbar whenever character data changes.
 const charRef = dbRef('playerChar/');
 onValue(charRef, (snapshot) => 

@@ -1335,7 +1335,9 @@ function handleInteractive()
 
     let sendButton = make("button", {innerHTML: "Send"});
     sendButton.onclick = () => handleUploadInteractive(text.value, chosen.url);
-    screen.appendChild(addActions(sendButton));
+    let clearButton = make("button", {innerHTML: "Clear Popup", title: "Take the popup off everyone's screen and stop it showing again"});
+    clearButton.onclick = async () => {await deleteDoc("playerChar/Vi/interactive"); clearButton.innerHTML = "Cleared"; clearButton.disabled = true;};
+    screen.appendChild(addActions(sendButton, clearButton));
     submitOnEnter(screen, sendButton); //Enter in the link box sends (the text box keeps Enter for new lines)
     div.appendChild(screen);
 }
