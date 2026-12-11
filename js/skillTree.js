@@ -70,6 +70,7 @@ class ResponsiveImageMap {
             area.element.coords = newCoords.join(',');
         }
 
+        placeCovers(this.img);
         return true;
     };
 }
@@ -180,6 +181,8 @@ function init()
     let map = document.getElementById('tree');
     let image = document.getElementById('skillImg');
     new ResponsiveImageMap(map, image, 1920);
+    setTreeZoom(); //This device's saved zoom
+    image.addEventListener("load", () => window.dispatchEvent(new Event("resize"))); //Sizes are only right once the picture is in
     document.getElementById("hideCovers").onclick = function(){handleButtonClick(this);};
     //Clicking outside the popup or pressing Esc is the same as Cancel
     document.getElementById("coverBackdrop").onclick = () => document.getElementById("hideCovers").click();
@@ -194,34 +197,59 @@ function init()
  */
 function summonDarkness(map, image)
 {
-    let tokens = map.children;
-    let x;
-    let y;
-    let radius;
-    let offSet = 0;
-
-    for(let token of tokens)
+    for(let token of map.children)
     {
-        let cords = token.coords.split(",");
-        for(let i = 0; i < 3; i++){cords[i] = parseInt(cords[i]);}
-        x = cords[0] + image.offsetLeft; y = cords[1] + image.offsetTop; radius = cords[2];
-
         var newImage = document.createElement("img");
         newImage.src = 'images/hide.png';
-        newImage.style.width = (radius*2) + "px";
-        newImage.style.height = (radius*2) + "px";
-        newImage.style.left = (x - radius) + "px";
-        newImage.style.top = (y - radius) + "px";
         newImage.classList.add("skillCover"); //No frame (see .skillCover in Styles.css)
         newImage.style.border = "none";
         newImage.style.margin = "0px";
         newImage.style.position = "absolute";
         newImage.id = token.title;
+        newImage.area = token;
         document.getElementById("map").appendChild(newImage);
         newImage.onclick = handleClick;
-        offSet += .55;
+    }
+    placeCovers(image);
+}
+
+/**
+ * Moves every cover onto its circle, from the <area> coords (already scaled to the picture's
+ * current size). Runs again whenever the picture changes size (window resize or zoom).
+ */
+function placeCovers(image)
+{
+    for(let cover of document.querySelectorAll("#map img.skillCover"))
+    {
+        if(!cover.area){continue;}
+        let [x, y, radius] = cover.area.coords.split(",").map((n) => parseInt(n));
+        x += image.offsetLeft; y += image.offsetTop;
+        cover.style.width = (radius*2) + "px";
+        cover.style.height = (radius*2) + "px";
+        cover.style.left = (x - radius) + "px";
+        cover.style.top = (y - radius) + "px";
     }
 }
+
+/**
+ * Shows the tree at `level`% of the page width (50%–300%, kept on this device). Bigger than
+ * 100% scrolls inside the tab. The dashboard's +/- buttons call this through the iframe.
+ */
+function setTreeZoom(level)
+{
+    if(level == undefined){try{level = parseInt(localStorage.getItem("skillTreeZoom")) || 100;}catch(e){level = 100;}}
+    level = Math.min(300, Math.max(50, level));
+    try{localStorage.setItem("skillTreeZoom", level);}catch(e){}
+
+    let image = document.getElementById("skillImg");
+    if(!image){return level;}
+    image.style.width = `${level}%`;
+    image.style.height = "auto";
+    document.getElementById("map").style.overflowX = level > 100 ? "auto" : ""; //Wider than the page: scroll sideways inside the tab
+    window.dispatchEvent(new Event("resize")); //Re-fits the circles and covers
+    return level;
+}
+window.setTreeZoom = setTreeZoom;
 
 /**
  * A cover was clicked. If that skill is already unlocked (cover see-through), clicking

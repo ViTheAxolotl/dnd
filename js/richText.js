@@ -3,8 +3,8 @@
  * D&D site and the Sheets site: keep the two copies the same).
  *
  * richEditor(textarea) turns a <textarea> into a box with a toolbar:
- *   undo / redo, font, text size, bold, italic, underline, strikethrough, text colour,
- *   highlight, bullet list, numbered list, align left / centre / right, table, divider line,
+ *   undo / redo, font, text size (− size +), bold, italic, underline, strikethrough, text colour,
+ *   highlight, bullet list, numbered list, checklist (click a box to tick it), align left / centre / right, table, divider line,
  *   clear formatting. The pen button at the top right hides or shows the toolbar (for just
  *   reading); that choice is remembered for every box.
  * Inside a table a second row of tools appears: add a row above / below, add a column left /
@@ -24,9 +24,10 @@
  *
  * Saved text only ever contains these tags: b, strong, i, em, u, s, h3, h4, h5, ul, ol, li,
  * div, p, br, hr, span, table, colgroup, col, thead, tbody, tr, th, td; and only these
- * styles: text-align; colour, background colour, one of the fonts below and a size word on
- * spans; widths (%) and a left margin (%) on tables, widths (%) on columns; heights (px)
- * on rows. Everything else is removed, so nothing typed or
+ * styles: text-align; colour, background colour, one of the fonts below and a size (8–72px,
+ * or an old size word) on spans; widths (%) and a left margin (%) on tables, widths (%) on
+ * columns; heights (px) on rows; and only these classes: rtChecklist on a bullet list (a
+ * checklist) and rtDone on its ticked items. Everything else is removed, so nothing typed or
  * pasted can run as code.
  *
  * Helpers for showing or reading saved text elsewhere:
@@ -67,9 +68,12 @@ export const FONTS = [
     ["Typewriter", "'Courier New', Courier, monospace"],
 ];
 
-/** Text sizes: [menu name, CSS size word, the browser's 1-7 size number]. */
+/** Old text sizes (the size menu before the − / + buttons): [name, CSS size word, the browser's 1-7 size number]. Still read. */
 export const SIZES = [["Small", "small", 2], ["Normal", "", 3], ["Large", "large", 4], ["Larger", "x-large", 5], ["Huge", "xx-large", 6]];
-const SIZE_WORDS = new Set(["x-small", "small", "large", "x-large", "xx-large", "xxx-large"]);
+const SIZE_WORDS = new Set(["x-small", "small", "large", "x-large", "xx-large"]);
+/** The steps the − / + size buttons go through, in px (like Google Docs). Saved as px on a span. */
+export const SIZE_STEPS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
+const MIN_SIZE = 8, MAX_SIZE = 72;
 
 /** The toolbar font a CSS font list stands for (matched on its first name), or null. */
 function knownFont(value)
@@ -147,7 +151,8 @@ export function sanitizeRich(html)
         {
             if(child.nodeType == 3) //Text
             {
-                out.appendChild(doc.createTextNode(child.nodeValue.replace(/\n/g, " ")));
+                let words = child.nodeValue.replace(/\n/g, " ").replace(/\u200B/g, "");
+                if(words){out.appendChild(doc.createTextNode(words));}
                 continue;
             }
 
@@ -182,7 +187,10 @@ export function sanitizeRich(html)
                 if(font){copy.style.fontFamily = font[1];}
                 let size = String(st?.fontSize ?? "").toLowerCase();
                 if(original == "FONT" && child.getAttribute("size")){size = (SIZES.find((z) => String(z[2]) == child.getAttribute("size")) ?? [])[1] ?? "";}
-                if(SIZE_WORDS.has(size)){copy.style.fontSize = size;}
+                if(size == "xxx-large"){size = "48px";} //(Only ever pasted)
+                let px = size.match(/^(\d+(?:\.\d+)?)px$/);
+                if(px){copy.style.fontSize = `${Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(parseFloat(px[1]))))}px`;}
+                else if(SIZE_WORDS.has(size)){copy.style.fontSize = size;}
 
                 let inner = copy;
                 let wrap = (t) => {let e = make(t); inner.appendChild(e); inner = e;};
@@ -193,6 +201,7 @@ export function sanitizeRich(html)
                 if(/line-through/.test(deco)){wrap("s");}
                 clean(child, inner);
 
+                if(!copy.hasChildNodes()){continue;} //Empty (a size picked but nothing typed)
                 if(!copy.getAttribute("style")) //No colour: the span itself adds nothing
                 {
                     while(copy.firstChild){out.appendChild(copy.firstChild);}
@@ -220,6 +229,10 @@ export function sanitizeRich(html)
                 let h = String(st?.height ?? "").match(/^(\d+(?:\.\d+)?)px$/);
                 if(h){copy.style.height = `${Math.min(800, Math.max(16, Math.round(parseFloat(h[1]))))}px`;}
             }
+
+            //Checklists: a bullet list marked rtChecklist; ticked items marked rtDone
+            if(tag == "UL" && child.classList.contains("rtChecklist")){copy.className = "rtChecklist";}
+            if(tag == "LI" && child.classList.contains("rtDone") && child.parentElement?.matches?.("ul.rtChecklist")){copy.className = "rtDone";}
 
             if(tag == "HR" || tag == "BR" || tag == "COL"){out.appendChild(copy); continue;}
             clean(child, copy);
@@ -277,13 +290,13 @@ export function richToPlain(value, {bullet = "• "} = {})
                 continue;
             }
 
-            if(tag == "UL" || tag == "OL"){if(line.trim() != ""){push();} let n = {count: 0}; walk(child, tag, n); continue;}
+            if(tag == "UL" || tag == "OL"){if(line.trim() != ""){push();} let n = {count: 0}; walk(child, child.classList.contains("rtChecklist") ? "CHECK" : tag, n); continue;}
 
             if(tag == "LI")
             {
                 if(line.trim() != ""){push();}
                 number.count++;
-                line = listType == "OL" ? `${number.count}. ` : bullet;
+                line = listType == "OL" ? `${number.count}. ` : listType == "CHECK" ? (child.classList.contains("rtDone") ? "☑ " : "☐ ") : bullet;
                 walk(child, listType, number);
                 push();
                 continue;
@@ -306,7 +319,7 @@ export function richToPlain(value, {bullet = "• "} = {})
     return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** A description in the site's plain roll-code format (bullets as {@Choice} lines). */
+/** A description in the site's plain roll-code format (bullets as {@Choice} lines; checklist items stay ☐ / ☑). */
 export function richToCodes(value)
 {
     return richToPlain(value, {bullet: "{@Choice} "});
@@ -328,6 +341,9 @@ const ICONS = {
     hiliteColor: SVG(`<path d="M6 15l7-9 4 3-7 9H6z"/><rect class="swatch" x="4" y="19" width="16" height="3" rx="1"/>`),
     insertUnorderedList: SVG(`<circle cx="5" cy="7" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="5" cy="17" r="1.6"/><path d="M9 7h11M9 12h11M9 17h11"/>`),
     insertOrderedList: SVG(`<path d="M10 7h10M10 12h10M10 17h10"/><text x="2.5" y="9" font-size="6.5">1</text><text x="2.5" y="14" font-size="6.5">2</text><text x="2.5" y="19" font-size="6.5">3</text>`),
+    checklist: SVG(`<rect x="3" y="4.5" width="5" height="5" rx="1"/><path d="M4.2 7l1.1 1.2 2-2.4"/><rect x="3" y="14.5" width="5" height="5" rx="1"/><path d="M11 7h10M11 17h10"/>`),
+    sizeDown: SVG(`<path d="M6 12h12"/>`),
+    sizeUp: SVG(`<path d="M6 12h12M12 6v12"/>`),
     justifyLeft: SVG(`<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>`),
     justifyCenter: SVG(`<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>`),
     justifyRight: SVG(`<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>`),
@@ -342,7 +358,7 @@ const TOOLS = [
     ["font", "Font"], ["size", "Text size"], null,
     ["bold", "Bold (Ctrl+B)"], ["italic", "Italic (Ctrl+I)"], ["underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough"],
     ["foreColor", "Text colour"], ["hiliteColor", "Highlight"], null,
-    ["insertUnorderedList", "Bullet list"], ["insertOrderedList", "Numbered list"], null,
+    ["insertUnorderedList", "Bullet list"], ["insertOrderedList", "Numbered list"], ["checklist", "Checklist"], null,
     ["justifyLeft", "Align left"], ["justifyCenter", "Align centre"], ["justifyRight", "Align right"], null,
     ["table", "Table"], ["insertHorizontalRule", "Divider line"], ["removeFormat", "Clear formatting"],
 ];
@@ -451,32 +467,42 @@ export function richEditor(textarea)
         if(!tool){bar.appendChild(el("span", "rtGap")); continue;}
         let [command, title] = tool;
 
-        if(command == "font" || command == "size") //Font / text size menus
+        if(command == "size") //Text size: − size + (the size where the cursor is)
         {
-            let select = el("select", command == "font" ? "rtStyle rtFont" : "rtStyle rtSize");
+            let group = el("span", "rtSizeGroup");
+            group.title = title;
+            let down = makeButton("sizeDown", "Smaller text (Ctrl+Shift+<)", () => stepSize(-1));
+            let up = makeButton("sizeUp", "Bigger text (Ctrl+Shift+>)", () => stepSize(1));
+            let shown = el("span", "rtSizeNum");
+            shown.setAttribute("aria-label", "Text size");
+            shown.textContent = "16";
+            group.append(down, shown, up);
+            buttons.size = shown;
+            bar.appendChild(group);
+            continue;
+        }
+
+        if(command == "font") //Font menu
+        {
+            let select = el("select", "rtStyle rtFont");
             select.title = title;
             select.setAttribute("aria-label", title);
-            let list = command == "font" ? FONTS : SIZES;
-            for(let item of list)
+            for(let item of FONTS)
             {
                 let o = el("option");
-                o.value = command == "font" ? item[0] : String(item[2]);
+                o.value = item[0];
                 o.textContent = item[0];
-                if(command == "font" && item[1]){o.style.fontFamily = item[1];}
+                if(item[1]){o.style.fontFamily = item[1];}
                 select.appendChild(o);
             }
-            select.value = command == "font" ? "Default" : "3";
+            select.value = "Default";
             select.addEventListener("mousedown", keepRange);
             select.addEventListener("focus", keepRange);
             select.addEventListener("change", () =>
             {
                 restoreRange();
-                if(command == "font")
-                {
-                    let font = FONTS.find((f) => f[0] == select.value);
-                    run("fontName", font?.[1] || "'Alegreya', Georgia, serif"); //Default: the site's own font (saved as no font)
-                }
-                else{run("fontSize", select.value);}
+                let font = FONTS.find((f) => f[0] == select.value);
+                run("fontName", font?.[1] || "'Alegreya', Georgia, serif"); //Default: the site's own font (saved as no font)
             });
             buttons[command] = select;
             bar.appendChild(select);
@@ -487,6 +513,8 @@ export function richEditor(textarea)
         {
             if(command == "foreColor" || command == "hiliteColor" || command == "table"){keepRange(); toggleMenu(button.menu); return;}
             restoreRange();
+            if(command == "checklist"){toggleChecklist(); return;}
+            if(command == "insertUnorderedList" && currentList()?.matches("ul.rtChecklist")){currentList().classList.remove("rtChecklist"); clearTicks(currentList()); changed(); return;} //Checklist -> bullets
             run(command);
         });
         buttons[command] = button;
@@ -628,9 +656,51 @@ export function richEditor(textarea)
         valueProp.set.call(textarea, html);
         syncing = false;
     };
-    let changed = () => {save(); textarea.dispatchEvent(new Event("input", {bubbles: true})); refresh();};
+    let changed = () => {tidyChecklists(); save(); textarea.dispatchEvent(new Event("input", {bubbles: true})); refresh();};
+
+    //Chrome moves the cursor to the start of the line when it makes or removes a list: this puts
+    //it back where it was (same place in the text, counted in letters from the top)
+    let keepCaret = (work) =>
+    {
+        let sel = doc.getSelection();
+        let mark = null;
+        if(sel?.rangeCount && edit.contains(sel.anchorNode))
+        {
+            let r = sel.getRangeAt(0);
+            let count = (node, offset) => {let pre = doc.createRange(); pre.selectNodeContents(edit); pre.setEnd(node, offset); return pre.toString().length;};
+            mark = {start: count(r.startContainer, r.startOffset), end: count(r.endContainer, r.endOffset)};
+        }
+        work();
+        if(!mark){return;}
+        let find = (target) =>
+        {
+            let walker = doc.createTreeWalker(edit, NodeFilter.SHOW_TEXT);
+            let seen = 0, node, last = null;
+            while((node = walker.nextNode()))
+            {
+                last = node;
+                if(seen + node.nodeValue.length >= target){return [node, target - seen];}
+                seen += node.nodeValue.length;
+            }
+            return last ? [last, last.nodeValue.length] : null;
+        };
+        let a = find(mark.start), z = find(mark.end);
+        if(!a || !z){return;}
+        let range = doc.createRange();
+        range.setStart(a[0], a[1]);
+        range.setEnd(z[0], z[1]);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        keepRange();
+    };
 
     let run = (command, value = null) =>
+    {
+        if(["insertUnorderedList", "insertOrderedList"].includes(command)){keepCaret(() => runNow(command, value)); return;}
+        runNow(command, value);
+    };
+
+    let runNow = (command, value = null) =>
     {
         let colour = ["foreColor", "hiliteColor", "fontName", "fontSize"].includes(command); //Written as styles, not old <font> tags
         try{doc.execCommand("styleWithCSS", false, colour);}catch(e){}
@@ -639,6 +709,108 @@ export function richEditor(textarea)
         try{doc.execCommand("styleWithCSS", false, false);}catch(e){}
         changed();
     };
+
+    /* ---------- Text size (− / +) ---------- */
+
+    const ZW = "\u200B"; //Invisible space holding the cursor in a size picked with nothing selected
+    let atNode = () => {let n = doc.getSelection()?.anchorNode; let e = n && (n.nodeType == 1 ? n : n.parentElement); return e && edit.contains(e) ? e : edit;};
+    let sizeHere = () => Math.round(parseFloat(doc.defaultView.getComputedStyle(atNode()).fontSize)) || 16;
+
+    //Chrome marks the new size as xxx-large (the biggest size word); that is swapped for the real px size
+    let fixSizeMarks = (px) =>
+    {
+        for(let font of [...edit.querySelectorAll('font[size="7"]')]){let span = doc.createElement("span"); span.style.fontSize = "xxx-large"; span.append(...font.childNodes); font.replaceWith(span);}
+        let marked = [...edit.querySelectorAll("span")].filter((span) => /xxx-large/.test(span.style.fontSize));
+        for(let span of marked)
+        {
+            span.style.fontSize = `${px}px`;
+            for(let inner of span.querySelectorAll("[style*='font-size']")){inner.style.removeProperty("font-size"); if(!inner.getAttribute("style")){inner.removeAttribute("style");}} //The new size wins over sizes inside it
+        }
+        return marked.length > 0;
+    };
+
+    let setSize = (px) =>
+    {
+        px = Math.min(MAX_SIZE, Math.max(MIN_SIZE, px));
+        restoreRange();
+        let sel = doc.getSelection();
+        if(!sel?.rangeCount){return;}
+
+        if(sel.isCollapsed) //Nothing selected: the next words typed here get the size
+        {
+            let here = atNode();
+            let spot = here.closest?.("span[data-size-spot]");
+            if(!spot || !edit.contains(spot))
+            {
+                spot = doc.createElement("span");
+                spot.dataset.sizeSpot = "1";
+                spot.textContent = ZW;
+                let range = sel.getRangeAt(0);
+                range.insertNode(spot);
+            }
+            spot.style.fontSize = `${px}px`;
+            let range = doc.createRange();
+            range.setStart(spot.firstChild, spot.firstChild.nodeValue.length);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            keepRange();
+            buttons.size.textContent = String(px);
+            return; //Saved once something is typed in it
+        }
+
+        for(let span of edit.querySelectorAll("span")){if(/xxx-large/.test(span.style.fontSize)){span.style.fontSize = "48px";}} //(A pasted xxx-large isn't a marker)
+        try{doc.execCommand("styleWithCSS", false, true);}catch(e){}
+        doc.execCommand("fontSize", false, "7");
+        try{doc.execCommand("styleWithCSS", false, false);}catch(e){}
+        fixSizeMarks(px);
+        changed();
+        buttons.size.textContent = String(px);
+    };
+
+    let stepSize = (direction) =>
+    {
+        let now = sizeHere();
+        let next = direction > 0 ? SIZE_STEPS.find((n) => n > now) ?? MAX_SIZE : [...SIZE_STEPS].reverse().find((n) => n < now) ?? MIN_SIZE;
+        setSize(next);
+    };
+
+    /* ---------- Checklists ---------- */
+
+    let currentList = () => {let list = atNode().closest("ul, ol"); return list && edit.contains(list) ? list : null;};
+    let clearTicks = (list) => {for(let li of list.querySelectorAll("li.rtDone")){li.classList.remove("rtDone"); if(!li.className){li.removeAttribute("class");}}};
+
+    //Checklist button: lines become a checklist; in a checklist it turns back into plain lines
+    let toggleChecklist = () =>
+    {
+        let list = currentList();
+        if(list?.matches("ul.rtChecklist")){keepCaret(() => doc.execCommand("insertUnorderedList")); changed(); return;}
+        if(list?.tagName == "UL"){list.classList.add("rtChecklist"); changed(); return;}
+        keepCaret(() => doc.execCommand("insertUnorderedList")); //Plain lines or a numbered list -> a bullet list first
+        currentList()?.classList.add("rtChecklist");
+        changed();
+    };
+
+    //Lists made inside a checklist (Tab) are checklists too; ticks only live in checklists
+    let tidyChecklists = () =>
+    {
+        for(let inner of edit.querySelectorAll("ul.rtChecklist ul:not(.rtChecklist)")){inner.classList.add("rtChecklist");}
+        for(let list of edit.querySelectorAll("ol, ul:not(.rtChecklist)")){if(list.querySelector(":scope > li.rtDone")){for(let li of list.querySelectorAll(":scope > li.rtDone")){li.classList.remove("rtDone");}}}
+        for(let list of edit.querySelectorAll("ol.rtChecklist")){list.classList.remove("rtChecklist");}
+    };
+
+    //Clicking (or tapping) a box ticks or unticks it
+    edit.addEventListener("click", (e) =>
+    {
+        let li = e.target.closest?.("li");
+        if(!li || !edit.contains(li) || !li.parentElement?.matches("ul.rtChecklist")){return;}
+        let left = li.getBoundingClientRect().left;
+        if(e.clientX >= left || e.clientX < left - 28){return;} //Only the box, left of the text
+        e.preventDefault();
+        li.classList.toggle("rtDone");
+        if(!li.className){li.removeAttribute("class");}
+        changed();
+    });
 
     /* ---------- Tables ---------- */
 
@@ -992,15 +1164,12 @@ export function richEditor(textarea)
                 button.value = font ? font[0] : "Default";
                 continue;
             }
-            if(command == "size")
-            {
-                let sized = at?.closest?.("[style*='font-size']");
-                let word = sized && edit.contains(sized) ? sized.style.fontSize : "";
-                button.value = String((SIZES.find((z) => z[1] == word) ?? SIZES[1])[2]);
-                continue;
-            }
+            if(command == "size"){button.textContent = String(sizeHere()); continue;}
+            let checklist = currentList()?.matches("ul.rtChecklist") ?? false;
+            if(command == "checklist"){button.classList.toggle("on", checklist); continue;}
             let on = false;
             try{on = ["bold", "italic", "underline", "strikeThrough", "insertUnorderedList", "insertOrderedList", "justifyCenter", "justifyRight"].includes(command) && doc.queryCommandState(command);}catch(e){}
+            if(command == "insertUnorderedList" && checklist){on = false;}
             button.classList.toggle("on", on);
         }
 
@@ -1009,7 +1178,23 @@ export function richEditor(textarea)
         if(cell){tableBar.querySelector('[data-action="header"]').classList.toggle("on", cell.closest("table").querySelector("thead") != null);}
     };
 
-    edit.addEventListener("input", () => {save(); textarea.dispatchEvent(new Event("input", {bubbles: true}));});
+    edit.addEventListener("input", (e) =>
+    {
+        for(let spot of edit.querySelectorAll("span[data-size-spot]")) //Words typed in a picked size: drop the invisible space
+        {
+            if(spot.textContent.replace(/\u200B/g, "") == ""){continue;}
+            delete spot.dataset.sizeSpot;
+            for(let node of spot.childNodes){if(node.nodeType == 3 && node.nodeValue.includes(ZW)){let sel = doc.getSelection(); let at = sel.anchorNode == node ? sel.anchorOffset : -1; let before = node.nodeValue.slice(0, Math.max(0, at)).split(ZW).length - 1; node.nodeValue = node.nodeValue.replace(/\u200B/g, ""); if(at >= 0){let r = doc.createRange(); r.setStart(node, at - before); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);}}}
+        }
+        if(e.inputType == "insertParagraph") //A new checklist line starts unticked
+        {
+            let li = atNode().closest("li");
+            if(li?.classList.contains("rtDone") && li.textContent.trim() == ""){li.classList.remove("rtDone"); if(!li.className){li.removeAttribute("class");}}
+        }
+        tidyChecklists();
+        save();
+        textarea.dispatchEvent(new Event("input", {bubbles: true}));
+    });
 
     edit.addEventListener("focus", () => {if(startValue == null){startValue = valueProp.get.call(textarea);} box.classList.add("focused");});
     box.addEventListener("focusout", (e) =>
@@ -1029,6 +1214,7 @@ export function richEditor(textarea)
         if(mod && ["b", "i", "u"].includes(key)){e.preventDefault(); run({b: "bold", i: "italic", u: "underline"}[key]); return;}
         if(mod && (key == "y" || (key == "z" && e.shiftKey))){e.preventDefault(); run("redo"); return;}
         if(mod && key == "z"){e.preventDefault(); run("undo"); return;}
+        if(mod && e.shiftKey && (e.key == ">" || e.key == "." || e.key == "<" || e.key == ",")){e.preventDefault(); stepSize(e.key == ">" || e.key == "." ? 1 : -1); return;}
         if(e.key == "Escape"){closeMenus();}
 
         if(e.key == "Tab")

@@ -3021,7 +3021,7 @@ textarea.rtSource { display: none !important; }
     padding: 8px 8px 70px;
     background: var(--oak-deep, #1a120d);
 }
-.fullArea.isFull > .fullBtn, .fullArea.isFull #sheetFullBtn, .fullArea.isFull #mapsFullBtn
+.fullArea.isFull > .fullBtn, .fullArea.isFull #sheetFullBtn, .fullArea.isFull #mapsFullBtn, .fullArea.isFull #skillFullBtn
 {
     position: fixed;
     top: 10px;
@@ -3046,6 +3046,11 @@ textarea.rtSource { display: none !important; }
 .mapsZoomBar { margin-top: 8px; }
 .zoomBar .fullBtn { margin: 0; }
 .mapsZoomBar .gridButton { margin: 0; }
+.skillZoomBar { margin-top: 8px; }
+.skillZoomBar .gridButton { margin: 0; }
+#skills.isFull { opacity: 1 !important; }
+#skills.isFull iframe { height: calc(100vh - 80px) !important; }
+.skillZoomBar #skillZoomIn, .skillZoomBar #skillZoomOut,
 .mapsZoomBar #mapsZoomIn, .mapsZoomBar #mapsZoomOut
 {
     width: 72px;
@@ -3054,3 +3059,34 @@ textarea.rtSource { display: none !important; }
     color: var(--parchment);
 }
 body.fullOpen { overflow: hidden; }
+
+/* Text size − 16 + in the formatting toolbar */
+.rtSizeGroup { display: inline-flex; align-items: center; margin: 0 2px; border: 1px solid rgba(125, 98, 48, .5); border-radius: 4px; background: #f3e7c9; }
+.rtBox .rtBar .rtSizeGroup button.rtBtn { width: 24px; min-width: 24px; height: 26px; border-radius: 3px; }
+.rtSizeGroup .rtBtn svg { width: 14px; height: 14px; }
+.rtSizeNum { min-width: 24px; text-align: center; color: var(--ink); font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-variant-numeric: tabular-nums; user-select: none; }
+
+/* Checklists (in the boxes and wherever formatted text is shown) */
+ul.rtChecklist { list-style: none; margin-left: 1.6em; padding: 0; }
+ul.rtChecklist > li { position: relative; }
+ul.rtChecklist > li::before
+{
+    content: "";
+    position: absolute;
+    left: -1.45em;
+    top: .2em;
+    width: 1em;
+    height: 1em;
+    box-sizing: border-box;
+    border: 2px solid var(--brass-dim, #7d6230);
+    border-radius: 3px;
+    background: #fbf3df center / 80% no-repeat;
+}
+ul.rtChecklist > li.rtDone::before
+{
+    background-color: #5e7d3a;
+    border-color: #4a6530;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.4 4.7-5.2' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-color: rgba(43, 29, 18, .55); color: rgba(43, 29, 18, .7); }
+.rtEdit ul.rtChecklist > li::before { cursor: pointer; }

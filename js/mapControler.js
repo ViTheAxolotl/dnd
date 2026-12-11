@@ -3206,6 +3206,20 @@ function setupFullScreen()
     if(zoomIn){zoomIn.onclick = () => applyMapsZoom(mapsZoom() + 25);}
     if(zoomOut){zoomOut.onclick = () => applyMapsZoom(mapsZoom() - 25);}
     applyMapsZoom();
+
+    //Skill Tree (Infused characters only: the tab is hidden for everyone else). The zoom lives in the tree page itself.
+    fullScreenButton(document.getElementById("skillFullBtn"), document.getElementById("skills"));
+    let treeZoom = (step) =>
+    {
+        let tree = document.getElementById("iFrameSkill")?.contentWindow;
+        if(!tree?.setTreeZoom){return;} //Not loaded yet
+        let level = 100;
+        try{level = parseInt(localStorage.getItem("skillTreeZoom")) || 100;}catch(e){}
+        tree.setTreeZoom(level + step);
+    };
+    let skillIn = document.getElementById("skillZoomIn"), skillOut = document.getElementById("skillZoomOut");
+    if(skillIn){skillIn.onclick = () => treeZoom(25);}
+    if(skillOut){skillOut.onclick = () => treeZoom(-25);}
 }
 
 /**
