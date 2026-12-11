@@ -3,11 +3,14 @@
  * D&D site and the Sheets site: keep the two copies the same).
  *
  * richEditor(textarea) turns a <textarea> into a box with a toolbar:
- *   undo / redo, paragraph style (Normal, Heading 1-3), bold, italic, underline,
- *   strikethrough, text colour, highlight, bullet list, numbered list, align left / centre /
- *   right, table, divider line, clear formatting.
+ *   undo / redo, font, text size, bold, italic, underline, strikethrough, text colour,
+ *   highlight, bullet list, numbered list, align left / centre / right, table, divider line,
+ *   clear formatting. The pen button at the top right hides or shows the toolbar (for just
+ *   reading); that choice is remembered for every box.
  * Inside a table a second row of tools appears: add a row above / below, add a column left /
- * right, delete the row / column, header row on or off, delete the table.
+ * right, delete the row / column, header row on or off, column / row / table size, even
+ * columns, delete the table. With a mouse, drag a column's edge, a row's bottom edge or the
+ * table's right edge to resize them. Columns keep their widths while typing.
  * Ctrl/Cmd+B, I, U, Z and Y work too; Tab / Shift+Tab move a list item in or out, and in a
  * table Tab moves to the next cell (adding a row at the end).
  *
@@ -19,8 +22,9 @@
  *   - typing fires "input" on the textarea (autosave) and leaving the box fires "change"
  *
  * Saved text only ever contains these tags: b, strong, i, em, u, s, h3, h4, h5, ul, ol, li,
- * div, p, br, hr, span, table, thead, tbody, tr, th, td; and only these styles: text-align,
- * and colour / background colour on spans. Everything else is removed, so nothing typed or
+ * div, p, br, hr, span, table, colgroup, col, thead, tbody, tr, th, td; and only these
+ * styles: text-align; colour, background colour, one of the fonts below and a size word on
+ * spans; widths (%) on tables and columns; heights (px) on rows. Everything else is removed, so nothing typed or
  * pasted can run as code.
  *
  * Helpers for showing or reading saved text elsewhere:
@@ -33,17 +37,45 @@
  */
 
 const ALLOWED = new Set(["B", "STRONG", "I", "EM", "U", "S", "H3", "H4", "H5", "UL", "OL", "LI", "DIV", "P", "BR", "HR", "SPAN",
-    "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"]);
+    "TABLE", "COLGROUP", "COL", "THEAD", "TBODY", "TR", "TH", "TD"]);
 const RENAME = {STRIKE: "S", DEL: "S", INS: "U", H1: "H3", H2: "H4", H6: "H5", TFOOT: "TBODY", FONT: "SPAN", MARK: "SPAN"};
 const ALIGNABLE = new Set(["DIV", "P", "LI", "UL", "OL", "H3", "H4", "H5", "TD", "TH"]);
 const DROP = new Set(["SCRIPT", "STYLE", "TEMPLATE", "IFRAME", "OBJECT", "EMBED", "HEAD", "TITLE", "META", "LINK", "SVG", "MATH", "NOSCRIPT", "CANVAS", "VIDEO", "AUDIO", "IMG", "INPUT", "BUTTON", "SELECT", "TEXTAREA", "FORM"]);
 const BLOCKISH = new Set(["SECTION", "ARTICLE", "BLOCKQUOTE", "PRE", "HEADER", "FOOTER", "ASIDE", "NAV", "MAIN", "FIGURE", "FIGCAPTION", "DL", "DT", "DD", "ADDRESS", "CENTER"]);
 const ALIGNS = ["left", "center", "right"];
-const RICH_TAG = /<\/?(b|strong|i|em|u|s|h3|h4|h5|ul|ol|li|div|p|br|hr|span|table|thead|tbody|tr|th|td)\b[^>]*>/i;
+const RICH_TAG = /<\/?(b|strong|i|em|u|s|h3|h4|h5|ul|ol|li|div|p|br|hr|span|table|colgroup|col|thead|tbody|tr|th|td)\b[^>]*>/i;
 
 /** Colours offered by the toolbar (they read well on the parchment). */
 export const TEXT_COLOURS = [["Ink", ""], ["Dark red", "#8b1e1e"], ["Red", "#c0392b"], ["Orange", "#b9661b"], ["Gold", "#8a6d1f"], ["Green", "#2e6b2e"], ["Teal", "#1f6b6b"], ["Blue", "#1f4e8b"], ["Purple", "#5e3a8b"], ["Grey", "#6b6257"]];
 export const HIGHLIGHTS = [["None", ""], ["Yellow", "#f7e27a"], ["Green", "#c6e7a6"], ["Blue", "#bcd7f2"], ["Pink", "#f2c1d1"], ["Orange", "#f5c99b"], ["Purple", "#d9c7ef"], ["Grey", "#d6cfc3"]];
+
+/**
+ * Fonts offered by the toolbar: [menu name, CSS font list]. "Default" is the site's own text
+ * font, so it's saved as no font at all. The extra ones are loaded in Styles.css.
+ */
+export const FONTS = [
+    ["Default", ""],
+    ["Old Book", "'IM Fell English', Georgia, serif"],
+    ["Small Caps", "'IM Fell English SC', Georgia, serif"],
+    ["Medieval", "'MedievalSharp', 'IM Fell English', cursive"],
+    ["Celtic", "'Uncial Antiqua', 'IM Fell English', serif"],
+    ["Elegant", "'Cinzel', Georgia, serif"],
+    ["Handwritten", "'Caveat', 'Segoe Print', cursive"],
+    ["Plain", "Arial, Helvetica, sans-serif"],
+    ["Typewriter", "'Courier New', Courier, monospace"],
+];
+
+/** Text sizes: [menu name, CSS size word, the browser's 1-7 size number]. */
+export const SIZES = [["Small", "small", 2], ["Normal", "", 3], ["Large", "large", 4], ["Larger", "x-large", 5], ["Huge", "xx-large", 6]];
+const SIZE_WORDS = new Set(["x-small", "small", "large", "x-large", "xx-large", "xxx-large"]);
+
+/** The toolbar font a CSS font list stands for (matched on its first name), or null. */
+function knownFont(value)
+{
+    let first = String(value ?? "").split(",")[0].replace(/["']/g, "").trim().toLowerCase();
+    if(!first){return null;}
+    return FONTS.find(([name, stack]) => stack && stack.split(",")[0].replace(/["']/g, "").trim().toLowerCase() == first) ?? null;
+}
 
 /** True if the value is formatted text (has any of the tags the editor makes). */
 export function isRich(value)
@@ -144,6 +176,11 @@ export function sanitizeRich(html)
                 let back = safeColour(st?.backgroundColor || (original == "MARK" ? "#f7e27a" : ""));
                 if(colour && !plainColour(colour)){copy.style.color = colour;}
                 if(back && !plainColour(back)){copy.style.backgroundColor = back;}
+                let font = knownFont(st?.fontFamily || (original == "FONT" ? child.getAttribute("face") : ""));
+                if(font){copy.style.fontFamily = font[1];}
+                let size = String(st?.fontSize ?? "").toLowerCase();
+                if(original == "FONT" && child.getAttribute("size")){size = (SIZES.find((z) => String(z[2]) == child.getAttribute("size")) ?? [])[1] ?? "";}
+                if(SIZE_WORDS.has(size)){copy.style.fontSize = size;}
 
                 let inner = copy;
                 let wrap = (t) => {let e = make(t); inner.appendChild(e); inner = e;};
@@ -164,7 +201,20 @@ export function sanitizeRich(html)
                 continue;
             }
 
-            if(tag == "HR" || tag == "BR"){out.appendChild(copy); continue;}
+            //Table sizes: widths in % on tables and columns, heights in px on rows
+            let percent = (v) => {let m = String(v ?? "").match(/^(\d+(?:\.\d+)?)%$/); return m ? Math.min(100, Math.max(1, parseFloat(m[1]))) : null;};
+            if(tag == "TABLE" || tag == "COL")
+            {
+                let w = percent(st?.width);
+                if(w != null){copy.style.width = `${Math.round(w * 10) / 10}%`;}
+            }
+            if(tag == "TR")
+            {
+                let h = String(st?.height ?? "").match(/^(\d+(?:\.\d+)?)px$/);
+                if(h){copy.style.height = `${Math.min(800, Math.max(16, Math.round(parseFloat(h[1]))))}px`;}
+            }
+
+            if(tag == "HR" || tag == "BR" || tag == "COL"){out.appendChild(copy); continue;}
             clean(child, copy);
             out.appendChild(copy);
         }
@@ -177,6 +227,8 @@ export function sanitizeRich(html)
     for(let tr of [...holder.querySelectorAll("tr")]){if(!tr.closest("table")){tr.replaceWith(...tr.childNodes);}}
     for(let cell of [...holder.querySelectorAll("td, th")]){if(!cell.closest("tr")){let d = make("div"); d.append(...cell.childNodes); cell.replaceWith(d);}}
     for(let table of [...holder.querySelectorAll("table")]){if(!table.querySelector("td, th")){table.remove();}}
+    for(let col of [...holder.querySelectorAll("col")]){if(col.parentElement?.tagName != "COLGROUP"){col.remove();}}
+    for(let group of [...holder.querySelectorAll("colgroup")]){if(group.parentElement?.tagName != "TABLE" || !group.querySelector("col")){group.remove();}}
     return holder.innerHTML;
 }
 
@@ -280,7 +332,7 @@ const ICONS = {
 //The toolbar, in order (null = a divider)
 const TOOLS = [
     ["undo", "Undo (Ctrl+Z)"], ["redo", "Redo (Ctrl+Y)"], null,
-    ["style", "Paragraph style"], null,
+    ["font", "Font"], ["size", "Text size"], null,
     ["bold", "Bold (Ctrl+B)"], ["italic", "Italic (Ctrl+I)"], ["underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough"],
     ["foreColor", "Text colour"], ["hiliteColor", "Highlight"], null,
     ["insertUnorderedList", "Bullet list"], ["insertOrderedList", "Numbered list"], null,
@@ -290,10 +342,13 @@ const TOOLS = [
 
 const TABLE_TOOLS = [
     ["rowAbove", "+ Row above"], ["rowBelow", "+ Row below"], ["colLeft", "+ Column left"], ["colRight", "+ Column right"],
-    ["delRow", "− Row"], ["delCol", "− Column"], ["header", "Header row"], ["delTable", "Delete table"],
+    ["delRow", "− Row"], ["delCol", "− Column"], ["header", "Header row"], null,
+    ["colNarrow", "Column narrower"], ["colWider", "Column wider"], ["rowShorter", "Row shorter"], ["rowTaller", "Row taller"],
+    ["tableNarrow", "Table narrower"], ["tableWider", "Table wider"], ["evenCols", "Even columns"], null,
+    ["delTable", "Delete table"],
 ];
 
-const STYLES = [["div", "Normal"], ["h3", "Heading 1"], ["h4", "Heading 2"], ["h5", "Heading 3"]];
+const TOOLBAR_KEY = "rtToolbarHidden"; //Remembered on this device: "1" = toolbars hidden
 const valueProp = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
 
 /**
@@ -372,24 +427,34 @@ export function richEditor(textarea)
         if(!tool){bar.appendChild(el("span", "rtGap")); continue;}
         let [command, title] = tool;
 
-        if(command == "style") //Normal / Heading 1-3
+        if(command == "font" || command == "size") //Font / text size menus
         {
-            let select = el("select", "rtStyle");
+            let select = el("select", command == "font" ? "rtStyle rtFont" : "rtStyle rtSize");
             select.title = title;
             select.setAttribute("aria-label", title);
-            for(let [tag, label] of STYLES){let o = el("option"); o.value = tag; o.textContent = label; select.appendChild(o);}
+            let list = command == "font" ? FONTS : SIZES;
+            for(let item of list)
+            {
+                let o = el("option");
+                o.value = command == "font" ? item[0] : String(item[2]);
+                o.textContent = item[0];
+                if(command == "font" && item[1]){o.style.fontFamily = item[1];}
+                select.appendChild(o);
+            }
+            select.value = command == "font" ? "Default" : "3";
             select.addEventListener("mousedown", keepRange);
             select.addEventListener("focus", keepRange);
             select.addEventListener("change", () =>
             {
                 restoreRange();
-                //A heading can't be a list item: take the line out of its list first
-                let node = doc.getSelection()?.anchorNode;
-                let item = node && (node.nodeType == 1 ? node : node.parentElement)?.closest?.("li");
-                if(item && edit.contains(item) && select.value != "div"){doc.execCommand(item.parentElement.tagName == "OL" ? "insertOrderedList" : "insertUnorderedList", false, null);}
-                run("formatBlock", select.value);
+                if(command == "font")
+                {
+                    let font = FONTS.find((f) => f[0] == select.value);
+                    run("fontName", font?.[1] || "'Alegreya', Georgia, serif"); //Default: the site's own font (saved as no font)
+                }
+                else{run("fontSize", select.value);}
             });
-            buttons.style = select;
+            buttons[command] = select;
             bar.appendChild(select);
             continue;
         }
@@ -467,8 +532,10 @@ export function richEditor(textarea)
         }
     }
 
-    for(let [action, label] of TABLE_TOOLS)
+    for(let tool of TABLE_TOOLS)
     {
+        if(!tool){tableBar.appendChild(el("span", "rtGap")); continue;}
+        let [action, label] = tool;
         let button = el("button", "rtBtn rtText");
         button.type = "button";
         button.textContent = label;
@@ -479,6 +546,31 @@ export function richEditor(textarea)
         tableBar.appendChild(button);
     }
 
+    //Hide / show the toolbar (remembered for every box on this device)
+    let toggle = el("button", "rtToggle");
+    toggle.type = "button";
+    toggle.innerHTML = SVG(`<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>`);
+    toggle.addEventListener("mousedown", (e) => e.preventDefault());
+    let showBar = (hidden) =>
+    {
+        box.classList.toggle("rtCollapsed", hidden);
+        toggle.title = hidden ? "Show formatting tools" : "Hide formatting tools";
+        toggle.setAttribute("aria-label", toggle.title);
+        toggle.setAttribute("aria-pressed", String(!hidden));
+        if(hidden){closeMenus();}
+    };
+    let hiddenNow = () => {try{return localStorage.getItem(TOOLBAR_KEY) == "1";}catch(e){return false;}};
+    toggle.addEventListener("click", (e) =>
+    {
+        e.preventDefault();
+        let hide = !box.classList.contains("rtCollapsed");
+        try{localStorage.setItem(TOOLBAR_KEY, hide ? "1" : "0");}catch(err){}
+        doc.dispatchEvent(new CustomEvent("rtToolbars", {detail: hide})); //Every box on the page follows
+    });
+    doc.addEventListener("rtToolbars", (e) => showBar(e.detail));
+    showBar(hiddenNow());
+
+    box.appendChild(toggle);
     box.appendChild(bar);
     box.appendChild(tableBar);
     box.appendChild(edit);
@@ -511,7 +603,7 @@ export function richEditor(textarea)
 
     let run = (command, value = null) =>
     {
-        let colour = command == "foreColor" || command == "hiliteColor";
+        let colour = ["foreColor", "hiliteColor", "fontName", "fontSize"].includes(command); //Written as styles, not old <font> tags
         try{doc.execCommand("styleWithCSS", false, colour);}catch(e){}
         let done = doc.execCommand(command, false, value);
         if(command == "hiliteColor" && !done){doc.execCommand("backColor", false, value);}
@@ -540,13 +632,44 @@ export function richEditor(textarea)
         keepRange();
     };
 
+    /* Column widths live in a <colgroup> (in % of the table), so columns keep their size while
+       typing. Older tables without one get one from how wide their columns are drawn now. */
+    let round = (n) => Math.round(n * 10) / 10;
+    let colCount = (table) => Math.max(1, ...[...table.querySelectorAll("tr")].map((r) => r.children.length));
+    let setWidths = (cols, widths) =>
+    {
+        let sum = widths.reduce((a, b) => a + b, 0) || 1;
+        cols.forEach((c, i) => {c.style.width = `${round(widths[i] / sum * 100)}%`;});
+    };
+    let widthsOf = (cols) => cols.map((c) => parseFloat(c.style.width) || 0);
+    let ensureCols = (table) =>
+    {
+        let n = colCount(table);
+        let group = [...table.children].find((c) => c.tagName == "COLGROUP");
+        if(group && group.children.length == n && widthsOf([...group.children]).every((w) => w > 0)){return [...group.children];}
+
+        let total = table.getBoundingClientRect().width || 1;
+        let row = [...table.querySelectorAll("tr")].find((r) => r.children.length == n);
+        let widths = row ? [...row.children].map((c) => c.getBoundingClientRect().width / total * 100) : [];
+        if(widths.length != n || widths.some((w) => !(w > 0))){widths = Array(n).fill(100 / n);}
+
+        group?.remove();
+        group = doc.createElement("colgroup");
+        for(let i = 0; i < n; i++){group.appendChild(doc.createElement("col"));}
+        table.prepend(group);
+        setWidths([...group.children], widths);
+        return [...group.children];
+    };
+    let colgroupFirst = (table) => {let g = [...table.children].find((c) => c.tagName == "COLGROUP"); if(g && table.firstElementChild != g){table.prepend(g);}};
+
     let insertTable = (rows, cols) =>
     {
         restoreRange();
         let cells = Array.from({length: cols}, () => "<td><br></td>").join("");
-        let body = Array.from({length: rows}, () => `<tr>${cells}</tr>`).join("");
+        let colgroup = `<colgroup>${Array.from({length: cols}, () => `<col style="width: ${round(100 / cols)}%;">`).join("")}</colgroup>`;
+        let body = colgroup + Array.from({length: rows}, () => `<tr>${cells}</tr>`).join("");
         let before = new Set(edit.querySelectorAll("table"));
-        doc.execCommand("insertHTML", false, `<table><tbody>${body}</tbody></table><div><br></div>`);
+        doc.execCommand("insertHTML", false, `<table style="width: 100%;">${body.replace(/^(<colgroup>.*?<\/colgroup>)/, "$1<tbody>")}</tbody></table><div><br></div>`);
         let made = [...edit.querySelectorAll("table")].find((t) => !before.has(t));
         changed();
         placeCursor(made?.querySelector("td"));
@@ -585,6 +708,14 @@ export function richEditor(textarea)
 
             case "colLeft":
             case "colRight":
+            {
+                let cols = ensureCols(table); //Split this column's width with the new one
+                let half = (parseFloat(cols[index]?.style.width) || 100 / cols.length) / 2;
+                let col = doc.createElement("col");
+                col.style.width = `${round(half)}%`;
+                if(cols[index]){cols[index].style.width = `${round(half)}%`;}
+                cols[index]?.parentElement.insertBefore(col, action == "colLeft" ? cols[index] : cols[index].nextSibling);
+            }
                 for(let r of rows)
                 {
                     let ref = r.children[index];
@@ -607,7 +738,14 @@ export function richEditor(textarea)
             }
 
             case "delCol":
+            {
                 if(row.children.length <= 1){tableAction("delTable"); return;}
+                let cols = ensureCols(table); //Its width goes to the column next to it
+                let gone = parseFloat(cols[index]?.style.width) || 0;
+                let next = cols[index + 1] ?? cols[index - 1];
+                if(next){next.style.width = `${round((parseFloat(next.style.width) || 0) + gone)}%`;}
+                cols[index]?.remove();
+            }
                 for(let r of rows){r.children[index]?.remove();}
                 placeCursor(row.children[Math.min(index, row.children.length - 1)]);
                 break;
@@ -617,6 +755,7 @@ export function richEditor(textarea)
                 let first = rows[0];
                 let wasHeader = inHead(first);
                 let swapped = doc.createElement("tr");
+                if(first.style.height){swapped.style.height = first.style.height;} //Keep a row height set earlier
                 for(let c of first.children)
                 {
                     let n = doc.createElement(wasHeader ? "td" : "th");
@@ -640,7 +779,47 @@ export function richEditor(textarea)
                     if(!part.children.length){part.remove();}
                     table.prepend(thead);
                 }
+                colgroupFirst(table);
                 placeCursor(swapped.children[Math.min(index, swapped.children.length - 1)]);
+                break;
+            }
+
+            case "colNarrow":
+            case "colWider": //Take width from (or give it to) the column beside it
+            {
+                let cols = ensureCols(table);
+                let widths = widthsOf(cols);
+                let other = index + 1 < cols.length ? index + 1 : index - 1;
+                if(other < 0){break;}
+                let step = Math.min(5, action == "colWider" ? widths[other] - 5 : widths[index] - 5);
+                if(step <= 0){break;}
+                if(action == "colWider"){widths[index] += step; widths[other] -= step;}
+                else{widths[index] -= step; widths[other] += step;}
+                setWidths(cols, widths);
+                break;
+            }
+
+            case "rowShorter":
+            case "rowTaller":
+            {
+                let now = parseFloat(row.style.height) || row.getBoundingClientRect().height;
+                row.style.height = `${Math.round(Math.min(800, Math.max(16, now + (action == "rowTaller" ? 12 : -12))))}px`;
+                break;
+            }
+
+            case "tableNarrow":
+            case "tableWider":
+            {
+                ensureCols(table);
+                let now = parseFloat(table.style.width) || 100;
+                table.style.width = `${Math.min(100, Math.max(20, now + (action == "tableWider" ? 10 : -10)))}%`;
+                break;
+            }
+
+            case "evenCols":
+            {
+                let cols = ensureCols(table);
+                setWidths(cols, cols.map(() => 1));
                 break;
             }
 
@@ -657,6 +836,80 @@ export function richEditor(textarea)
         changed();
     };
 
+    /* ---------- Dragging to resize (mouse or pen; phones use the table tools) ---------- */
+
+    let drag = null;
+    let edgeAt = (e) =>
+    {
+        if(e.pointerType == "touch"){return null;}
+        let cell = e.target?.closest?.("td, th");
+        if(!cell || !edit.contains(cell)){return null;}
+        let r = cell.getBoundingClientRect();
+        let row = cell.parentElement;
+        let table = cell.closest("table");
+        let index = [...row.children].indexOf(cell);
+        const EDGE = 5;
+        if(Math.abs(e.clientX - r.right) <= EDGE){return index == row.children.length - 1 ? {type: "table", table} : {type: "col", table, index};}
+        if(Math.abs(e.clientX - r.left) <= EDGE && index > 0){return {type: "col", table, index: index - 1};}
+        if(Math.abs(e.clientY - r.bottom) <= EDGE){return {type: "row", table, row};}
+        return null;
+    };
+
+    edit.addEventListener("pointermove", (e) =>
+    {
+        if(!drag)
+        {
+            let edge = edgeAt(e);
+            edit.style.cursor = !edge ? "" : edge.type == "row" ? "row-resize" : "col-resize";
+            return;
+        }
+
+        e.preventDefault();
+        let dx = e.clientX - drag.x;
+        let dy = e.clientY - drag.y;
+
+        if(drag.type == "col")
+        {
+            let i = drag.index;
+            let pair = drag.widths[i] + drag.widths[i + 1];
+            let left = Math.min(pair - 4, Math.max(4, drag.widths[i] + dx / drag.tableWidth * 100));
+            let widths = [...drag.widths];
+            widths[i] = left;
+            widths[i + 1] = pair - left;
+            setWidths(drag.cols, widths);
+        }
+        else if(drag.type == "table")
+        {
+            let space = edit.clientWidth - parseFloat(getComputedStyle(edit).paddingLeft) - parseFloat(getComputedStyle(edit).paddingRight);
+            drag.table.style.width = `${Math.round(Math.min(100, Math.max(15, (drag.tableWidth + dx) / space * 100)))}%`;
+        }
+        else{drag.row.style.height = `${Math.round(Math.min(800, Math.max(16, drag.height + dy)))}px`;}
+    });
+
+    edit.addEventListener("pointerdown", (e) =>
+    {
+        let edge = edgeAt(e);
+        if(!edge){return;}
+        e.preventDefault();
+        drag = {...edge, x: e.clientX, y: e.clientY, tableWidth: edge.table.getBoundingClientRect().width};
+        if(edge.type != "row"){drag.cols = ensureCols(edge.table); drag.widths = widthsOf(drag.cols);}
+        else{drag.height = edge.row.getBoundingClientRect().height;}
+        box.classList.add("rtDragging");
+        try{edit.setPointerCapture(e.pointerId);}catch(err){}
+    });
+
+    let endDrag = (e) =>
+    {
+        if(!drag){return;}
+        drag = null;
+        box.classList.remove("rtDragging");
+        try{edit.releasePointerCapture(e.pointerId);}catch(err){}
+        changed();
+        textarea.dispatchEvent(new Event("change", {bubbles: true})); //Save the new size now
+    };
+    edit.addEventListener("pointerup", endDrag);
+    edit.addEventListener("pointercancel", endDrag);
+
     /* ---------- Keeping the toolbar in step ---------- */
 
     let refresh = () =>
@@ -668,10 +921,18 @@ export function richEditor(textarea)
 
         for(let [command, button] of Object.entries(buttons))
         {
-            if(command == "style")
+            if(command == "font")
             {
-                let block = at?.closest?.("h3, h4, h5");
-                button.value = block && edit.contains(block) ? block.tagName.toLowerCase() : "div";
+                let styled = at?.closest?.("[style*='font-family']");
+                let font = styled && edit.contains(styled) ? knownFont(styled.style.fontFamily) : null;
+                button.value = font ? font[0] : "Default";
+                continue;
+            }
+            if(command == "size")
+            {
+                let sized = at?.closest?.("[style*='font-size']");
+                let word = sized && edit.contains(sized) ? sized.style.fontSize : "";
+                button.value = String((SIZES.find((z) => z[1] == word) ?? SIZES[1])[2]);
                 continue;
             }
             let on = false;
