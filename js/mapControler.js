@@ -147,12 +147,20 @@ function applySheetZoom(level)
     if(!frame || !level){return;}
 
     let scale = level / 100;
-    let layout = (100 / level) * 50 + 40;   //Height before scaling, in vh (same as before)
-    let shown = layout * scale;             //Height it takes on screen
-
     frame.style.transformOrigin = "left top";
     frame.style.transform = `scale(${scale})`;
     frame.style.width = `${100 / scale}%`;
+
+    if(document.getElementById("sheet")?.classList.contains("sheetFull")) //Full screen: down to just above the zoom buttons
+    {
+        let shownPx = Math.max(200, window.innerHeight - 90);
+        frame.style.height = `${shownPx / scale}px`;
+        frame.style.marginBottom = `-${shownPx / scale - shownPx}px`;
+        return;
+    }
+
+    let layout = (100 / level) * 50 + 40;   //Height before scaling, in vh (same as before)
+    let shown = layout * scale;             //Height it takes on screen
     frame.style.height = `${layout}vh`;
     frame.style.marginBottom = `-${layout - shown}vh`;
 }
@@ -246,11 +254,15 @@ function setMainVaribles()
 {   
     changeTokenBtn = document.getElementById("changeTokenBtn");
     changeTokenBtn.onclick = handleChangeToken;
+    let fullBtn = document.getElementById("sheetFullBtn");
+    if(fullBtn){fullBtn.onclick = toggleSheetFull;}
     document.getElementById("statusMenuBtn").onclick = openStatusMenu;
     listenFavorites(); //Folders bubbles on the Actions tab need the favourites too
     buttons = document.getElementsByClassName("inOrDe");
     playerName.innerHTML = toTitleCase(window.wholeChar[window.player]["currentToken"]);
-    currentCharacter = document.getElementsByClassName(window.wholeChar[window.player]["currentToken"]);
+    //Only map tokens ("tokens <id>"): a token id can also be a page class (the "invisible" token
+    //matched every hidden element on the page, so Change Token and HP changes broke)
+    currentCharacter = document.getElementsByClassName(`tokens ${window.wholeChar[window.player]["currentToken"]}`);
     let hiddenVi = document.getElementsByClassName("isVi");
     firstMenu = document.getElementsByClassName("firstMenu");
     for(let fButton of firstMenu){fButton.onclick = handleChangeFirstDisplay;} //for each of the first row
@@ -2229,7 +2241,7 @@ function handleSelectedTarget()
 {
     if(this.checked)
     {
-        let tokens = document.getElementsByClassName(this.id);
+        let tokens = document.getElementsByClassName(`tokens ${this.id}`); //Map tokens only
         for(let token of tokens)
         {
             if(token.classList.contains("border_"))
@@ -2249,7 +2261,7 @@ function handleSelectedTarget()
 
     else
     {
-        let tokens = document.getElementsByClassName(this.id);
+        let tokens = document.getElementsByClassName(`tokens ${this.id}`); //Map tokens only
         let selected = document.getElementsByClassName("selected-temp");
         for(let token of tokens)
         {
@@ -3179,11 +3191,51 @@ function handleFavoriteBtn()
 }
 
 /**
+ * Full screen for the Sheet tab: the sheet fills the whole screen (the browser's real full
+ * screen where it allows it; on iPhones, which don't, it fills the page). The button, or Esc,
+ * goes back.
+ */
+function toggleSheetFull(on)
+{
+    let sheet = document.getElementById("sheet");
+    let btn = document.getElementById("sheetFullBtn");
+    if(!sheet || !btn){return;}
+    if(typeof on != "boolean"){on = !sheet.classList.contains("sheetFull");}
+
+    sheet.classList.toggle("sheetFull", on);
+    document.body.classList.toggle("sheetFullOpen", on); //Stops the page behind from scrolling
+    btn.innerHTML = on ? "&#x2715; Exit full screen" : "&#x26F6; Full screen";
+    btn.title = on ? "Back to the dashboard" : "Show the sheet on the whole screen";
+
+    try
+    {
+        if(on && !document.fullscreenElement){sheet.requestFullscreen?.().catch(() => {});}
+        if(!on && document.fullscreenElement){document.exitFullscreen?.().catch(() => {});}
+    }
+    catch(e){} //No real full screen here: the page-filling view is enough
+
+    setTimeout(() => applySheetZoom(window.wholeChar?.[window.player]?.["zoomSheetLevel"] || 100), 50); //Size the sheet for the new space
+}
+
+window.addEventListener("resize", () => {if(document.getElementById("sheet")?.classList.contains("sheetFull")){applySheetZoom(window.wholeChar?.[window.player]?.["zoomSheetLevel"] || 100);}});
+
+//Leaving the browser's full screen (Esc) leaves the sheet's full screen too
+document.addEventListener("fullscreenchange", () => {if(!document.fullscreenElement && document.getElementById("sheet")?.classList.contains("sheetFull")){toggleSheetFull(false);}});
+document.addEventListener("keydown", (e) => {if(e.key == "Escape" && document.getElementById("sheet")?.classList.contains("sheetFull") && !document.fullscreenElement){toggleSheetFull(false);}});
+
+/**
  * "Change Token": turns the button into Submit and shows picture and border dropdowns
  * (standard + custom images) plus Manage Custom Images and Cancel.
  */
 function handleChangeToken()
 {
+    let token = window.wholeDB?.[currentCharacter[0]?.id] ?? window.wholeDB?.[window.wholeChar[window.player]?.["currentToken"]];
+    if(!token) //The token being controlled isn't on this map
+    {
+        alert("The token you're controlling isn't on the map. Click your token on the map first.");
+        return;
+    }
+
     changeTokenBtn.innerHTML = "Submit";
     changeTokenBtn.onclick = handleUpdateToken;
 
@@ -3242,7 +3294,7 @@ function handleChangeToken()
 
                 choices.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: "base"}));
 
-                dropBtn.innerHTML = window.wholeDB[currentCharacter[0].id]["name"];
+                dropBtn.innerHTML = token["name"] ?? "";
                 break;
             
             case 1:
@@ -3251,7 +3303,7 @@ function handleChangeToken()
                     if(border != "invisible"){choices.push({name : border, src : window.imgs["borders"][border]});}
                 }
 
-                dropBtn.innerHTML = window.wholeDB[currentCharacter[0].id]["border"];
+                dropBtn.innerHTML = token["border"] ?? "";
                 break;
         }
 
@@ -3301,11 +3353,10 @@ function changeSourceSelect()
  */
 function handleUpdateToken()
 {
-    let name = document.getElementById("name").innerHTML;
-    let toUpdate = name[0].toLowerCase() + name.slice(1);
+    //The token being controlled, by its real id (the heading's name lower-cased missed ids like "Mistah")
+    let toUpdate = window.wholeChar[window.player]?.["currentToken"];
     let fields = window.wholeDB[toUpdate];
-
-    if(toUpdate == window.player.toLowerCase()){fields = window.wholeDB[window.player];}
+    if(!fields){alert("The token you're controlling isn't on the map any more."); handleCancelTokenChange(); return;}
     fields.border = `${document.getElementById("BorderButton").innerHTML}`;
     fields.name = `${document.getElementById("CharacterButton").innerHTML}`;
 

@@ -2981,3 +2981,27 @@ textarea.rtSource { display: none !important; }
 .rtInner { display: flex; flex-direction: column; height: 100%; }
 #statPastePreview.statForm .rtBox, #interactiveScreen .rtBox { display: block; width: 100%; }
 .rtMenu { position: fixed; top: 0; left: 0; z-index: 4000; }
+
+/* Sheet tab full screen (dashboard) */
+#sheetFullBtn { width: auto; min-width: 150px; height: 50px; margin: 5px 0 0 6px; color: white; }
+#sheet.sheetFull, #sheet:fullscreen
+{
+    position: fixed;
+    inset: 0;
+    z-index: 2500;
+    display: block !important;
+    overflow: auto;
+    padding: 8px 8px 70px;
+    background: var(--oak-deep, #1a120d);
+}
+#sheet.sheetFull #sheetFullBtn
+{
+    position: fixed;
+    top: 10px;
+    right: 18px;
+    z-index: 2600;
+    height: 40px;
+    margin: 0;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .5);
+}
+body.sheetFullOpen { overflow: hidden; }

@@ -1044,7 +1044,8 @@ function handleCharClick()
  */
 function handleViewTokens(t)
 {
-    let currentToken = document.getElementsByClassName(t.classList[1]);
+    //Map tokens only ("tokens <id>"), so a token called "invisible" doesn't pick up hidden page parts
+    let currentToken = t.classList.contains("tokens") ? document.getElementsByClassName(`tokens ${t.classList[1]}`) : document.getElementsByClassName(t.classList[1]);
     let viewDiv = document.getElementById("cover");
     let i = 0;
     let y = 2;
