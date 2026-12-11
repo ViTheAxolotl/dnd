@@ -29,6 +29,7 @@
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
+import { fullScreenButton, isFull } from './fullScreen.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -126,6 +127,7 @@ export function setWholeCharCont(data)
     {
         zoomLevel = window.wholeChar[window.player]["zoomLevel"];
         document.getElementById("gridMap").style.zoom = `${zoomLevel}%`;
+        sizeMapFull();
     }
 
     if(window.wholeChar[window.player]["zoomSheetLevel"])
@@ -151,7 +153,7 @@ function applySheetZoom(level)
     frame.style.transform = `scale(${scale})`;
     frame.style.width = `${100 / scale}%`;
 
-    if(document.getElementById("sheet")?.classList.contains("sheetFull")) //Full screen: down to just above the zoom buttons
+    if(isFull(document.getElementById("sheet"))) //Full screen: down to just above the zoom buttons
     {
         let shownPx = Math.max(200, window.innerHeight - 90);
         frame.style.height = `${shownPx / scale}px`;
@@ -254,8 +256,7 @@ function setMainVaribles()
 {   
     changeTokenBtn = document.getElementById("changeTokenBtn");
     changeTokenBtn.onclick = handleChangeToken;
-    let fullBtn = document.getElementById("sheetFullBtn");
-    if(fullBtn){fullBtn.onclick = toggleSheetFull;}
+    setupFullScreen();
     document.getElementById("statusMenuBtn").onclick = openStatusMenu;
     listenFavorites(); //Folders bubbles on the Actions tab need the favourites too
     buttons = document.getElementsByClassName("inOrDe");
@@ -3191,37 +3192,59 @@ function handleFavoriteBtn()
 }
 
 /**
- * Full screen for the Sheet tab: the sheet fills the whole screen (the browser's real full
- * screen where it allows it; on iPhones, which don't, it fills the page). The button, or Esc,
- * goes back.
+ * Full-screen buttons (icon only) for the battle map, the Sheet tab and the Maps tab, plus
+ * the Maps tab's own zoom. The switching itself is in fullScreen.js; this only resizes each
+ * area's contents for the space it gets.
  */
-function toggleSheetFull(on)
+function setupFullScreen()
 {
-    let sheet = document.getElementById("sheet");
-    let btn = document.getElementById("sheetFullBtn");
-    if(!sheet || !btn){return;}
-    if(typeof on != "boolean"){on = !sheet.classList.contains("sheetFull");}
+    fullScreenButton(document.getElementById("mapFullBtn"), document.getElementById("gridMapWrapper"), {onChange: sizeMapFull});
+    fullScreenButton(document.getElementById("sheetFullBtn"), document.getElementById("sheet"), {onChange: () => applySheetZoom(window.wholeChar?.[window.player]?.["zoomSheetLevel"] || 100)});
+    fullScreenButton(document.getElementById("mapsFullBtn"), document.getElementById("maps"), {onChange: () => applyMapsZoom()});
 
-    sheet.classList.toggle("sheetFull", on);
-    document.body.classList.toggle("sheetFullOpen", on); //Stops the page behind from scrolling
-    btn.innerHTML = on ? "&#x2715; Exit full screen" : "&#x26F6; Full screen";
-    btn.title = on ? "Back to the dashboard" : "Show the sheet on the whole screen";
-
-    try
-    {
-        if(on && !document.fullscreenElement){sheet.requestFullscreen?.().catch(() => {});}
-        if(!on && document.fullscreenElement){document.exitFullscreen?.().catch(() => {});}
-    }
-    catch(e){} //No real full screen here: the page-filling view is enough
-
-    setTimeout(() => applySheetZoom(window.wholeChar?.[window.player]?.["zoomSheetLevel"] || 100), 50); //Size the sheet for the new space
+    let zoomIn = document.getElementById("mapsZoomIn"), zoomOut = document.getElementById("mapsZoomOut");
+    if(zoomIn){zoomIn.onclick = () => applyMapsZoom(mapsZoom() + 25);}
+    if(zoomOut){zoomOut.onclick = () => applyMapsZoom(mapsZoom() - 25);}
+    applyMapsZoom();
 }
 
-window.addEventListener("resize", () => {if(document.getElementById("sheet")?.classList.contains("sheetFull")){applySheetZoom(window.wholeChar?.[window.player]?.["zoomSheetLevel"] || 100);}});
+/**
+ * Battle map in full screen: the map is as tall as the screen minus the zoom buttons. The
+ * map box is zoomed with CSS zoom, which also grows its height, so the height is divided by
+ * the zoom. Out of full screen it goes back to its usual 90% of the panel.
+ */
+function sizeMapFull()
+{
+    let wrapper = document.getElementById("gridMapWrapper"), map = document.getElementById("gridMap");
+    if(!wrapper || !map){return;}
+    if(!isFull(wrapper)){map.style.height = "90%"; return;}
+    let zoom = (parseFloat(window.wholeChar?.[window.player]?.["zoomLevel"]) || 100) / 100;
+    map.style.height = `${Math.max(200, window.innerHeight - 80) / zoom}px`;
+}
 
-//Leaving the browser's full screen (Esc) leaves the sheet's full screen too
-document.addEventListener("fullscreenchange", () => {if(!document.fullscreenElement && document.getElementById("sheet")?.classList.contains("sheetFull")){toggleSheetFull(false);}});
-document.addEventListener("keydown", (e) => {if(e.key == "Escape" && document.getElementById("sheet")?.classList.contains("sheetFull") && !document.fullscreenElement){toggleSheetFull(false);}});
+/** The Maps tab zoom (50%–300%), kept on this device. */
+function mapsZoom()
+{
+    let level = 100;
+    try{level = parseInt(localStorage.getItem("mapsZoom")) || 100;}catch(e){}
+    return level;
+}
+
+/**
+ * Shows the Maps tab pictures at `level`% (or the saved zoom). 100% is the usual width (most
+ * of the screen); bigger scrolls sideways and down inside the picture box.
+ */
+function applyMapsZoom(level)
+{
+    if(level == undefined){level = mapsZoom();}
+    level = Math.min(300, Math.max(50, level));
+    try{localStorage.setItem("mapsZoom", level);}catch(e){}
+
+    let maps = document.getElementById("maps");
+    if(!maps){return;}
+    let base = isFull(maps) ? 96 : 70; //vw at 100%: full screen uses nearly the whole width
+    for(let img of maps.querySelectorAll(".carousel-item img")){img.style.width = `${base * level / 100}vw`;}
+}
 
 /**
  * "Change Token": turns the button into Submit and shows picture and border dropdowns

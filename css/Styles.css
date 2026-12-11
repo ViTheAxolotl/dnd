@@ -2982,26 +2982,75 @@ textarea.rtSource { display: none !important; }
 #statPastePreview.statForm .rtBox, #interactiveScreen .rtBox { display: block; width: 100%; }
 .rtMenu { position: fixed; top: 0; left: 0; z-index: 4000; }
 
-/* Sheet tab full screen (dashboard) */
-#sheetFullBtn { width: auto; min-width: 150px; height: 50px; margin: 5px 0 0 6px; color: white; }
-#sheet.sheetFull, #sheet:fullscreen
+/* Full screen (fullScreen.js): icon-only button, and the area filling the screen.
+   Used by the battle map, the Sheet tab and the Maps tab on the dashboard. */
+.fullBtn
 {
-    position: fixed;
+    width: 50px;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: top;
+    color: white;
+}
+.fullBtn svg
+{
+    width: 26px;
+    height: 26px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#sheetFullBtn { margin: 5px 0 0 6px; }
+.fullArea.isFull
+{
+    position: fixed !important;
     inset: 0;
     z-index: 2500;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    margin: 0 !important;
     display: block !important;
     overflow: auto;
     padding: 8px 8px 70px;
     background: var(--oak-deep, #1a120d);
 }
-#sheet.sheetFull #sheetFullBtn
+.fullArea.isFull > .fullBtn, .fullArea.isFull #sheetFullBtn, .fullArea.isFull #mapsFullBtn
 {
     position: fixed;
     top: 10px;
     right: 18px;
     z-index: 2600;
-    height: 40px;
     margin: 0;
     box-shadow: 0 4px 12px rgba(0, 0, 0, .5);
 }
-body.sheetFullOpen { overflow: hidden; }
+/* The battle map keeps its map-above-buttons layout */
+#gridMapWrapper.isFull { display: flex !important; padding-bottom: 8px; margin: 0 !important; }
+#gridMapWrapper.isFull #mapFullBtn
+{
+    position: fixed;
+    top: 10px;
+    right: 18px;
+    z-index: 2600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .5);
+}
+/* Maps tab: the pictures take the screen, the zoom buttons stay under them */
+#maps.isFull .carousel-inner { max-height: calc(100vh - 90px); }
+#maps.isFull hr, #maps.isFull hr ~ div { display: none; }
+.mapsZoomBar { margin-top: 8px; }
+.zoomBar .fullBtn { margin: 0; }
+.mapsZoomBar .gridButton { margin: 0; }
+.mapsZoomBar #mapsZoomIn, .mapsZoomBar #mapsZoomOut
+{
+    width: 72px;
+    height: 44px !important;
+    background: linear-gradient(180deg, #4a423b, var(--stone));
+    color: var(--parchment);
+}
+body.fullOpen { overflow: hidden; }
