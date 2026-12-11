@@ -81,10 +81,14 @@ let favoriteRef;
 export function setWholeInteractive(data)
 { 
     if(!firstRun) //On the first load, init() shows it once the page is set up
+    if(!firstRun) //On the first load, init() shows it once the page is set up
     {
         displayInteractive();
     }
 }
+
+/** How long a DM Interactive popup stays live after it's sent. */
+const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
 
 /** How long a DM Interactive popup stays live after it's sent. */
 const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
@@ -105,6 +109,7 @@ export function setWholeCharCont(data)
     {
         firstRun = false;
         init();
+        displayInteractive(); //A popup the DM sent in the last few minutes
         displayInteractive(); //A popup the DM sent in the last few minutes
     }
 
@@ -3577,10 +3582,40 @@ function displayInteractive()
     if(seen == String(at)){return;}
     try{localStorage.setItem("interactiveSeen", String(at));}catch(e){}
 
+    let data = window.wholeInteractive;
+    if(!data || (!data["image"] && !data["text"])) //Cleared by the DM: close it if it's showing
+    {
+        if(document.getElementById("viewTitle") && !document.getElementById("cover")?.classList.contains("invisible") && !document.getElementById("viewTitle").classList.contains("invisible") && document.getElementById("viewBorder")?.classList.contains("invisible"))
+        {
+            document.getElementById("hideCover")?.click();
+        }
+        return;
+    }
+
+    //Only popups sent in the last 5 minutes (older ones, and ones from before this had a
+    //time, are ignored), and each one only once on this device
+    let at = parseInt(data["at"]);
+    if(!at || Math.abs(Date.now() - at) > INTERACTIVE_LIFETIME){return;}
+    let seen = null;
+    try{seen = localStorage.getItem("interactiveSeen");}catch(e){}
+    if(seen == String(at)){return;}
+    try{localStorage.setItem("interactiveSeen", String(at));}catch(e){}
+
     let image = document.getElementById("viewToken");
     let text = document.getElementById("viewTitle");
     let done = document.getElementById("hideCover");
+    let done = document.getElementById("hideCover");
     let viewDiv = document.getElementById("cover");
+    if(!image || !text || !done || !viewDiv){return;}
+
+    //Set the popup up from scratch: only the picture, the text and Done
+    for(let elm of viewDiv.children[0].children){elm.classList.add("invisible");}
+    let quick = document.getElementById("quickDiv");
+    if(quick?.children[0]){quick.children[0].classList.add("invisible");}
+    document.getElementById("viewBorder")?.classList.add("invisible");
+    document.getElementById("viewHp")?.classList.add("invisible");
+
+    done.classList.remove("invisible");
     if(!image || !text || !done || !viewDiv){return;}
 
     //Set the popup up from scratch: only the picture, the text and Done
@@ -3597,10 +3632,15 @@ function displayInteractive()
     image.removeAttribute("style");
 
     if(data["image"])
+    if(data["image"])
     {
         image.classList.remove("invisible");
         image.src = data["image"];
+        image.src = data["image"];
     }
+
+    viewDiv.classList = "";
+    viewDiv.style.zIndex = "1011";
 
     viewDiv.classList = "";
     viewDiv.style.zIndex = "1011";

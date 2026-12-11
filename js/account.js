@@ -111,7 +111,7 @@ function campaignCard(id)
     for(let key of info.owned.sort((a, b) => (a == info.playing ? -1 : b == info.playing ? 1 : shown(info, a).localeCompare(shown(info, b)))))
     {
         list.appendChild(characterRow(id, key, say));
-    }
+    } 
 
     if(info.owned.length == 0){list.appendChild(paragraph("No characters here yet.", "campaignNote"));}
     card.insertBefore(list, card.lastChild);

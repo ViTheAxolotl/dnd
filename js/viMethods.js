@@ -583,6 +583,68 @@ export function shiftRow(row, offset)
     return String.fromCharCode(65 + Math.min(25, Math.max(0, index + offset)));
 }
 
+/* ------------------------------------------------------------------------------------ *
+ *  Long-press = right-click on phones                                                  *
+ *  Phones have no right button (and iPhones never send a right-click), so holding a    *
+ *  finger still for half a second sends one to whatever is under it: the map ruler,   *
+ *  the sheet's right-click rolls, and anything else that listens for "contextmenu".    *
+ *  Moving the finger (scrolling) cancels it, and the tap that ends a long-press isn't  *
+ *  also counted as a click. Android's own long-press right-click isn't doubled.        *
+ * ------------------------------------------------------------------------------------ */
+(function longPressRightClick()
+{
+    if(typeof window == "undefined" || !("ontouchstart" in window) || window.longPressReady){return;}
+    window.longPressReady = true;
+
+    const HOLD_MS = 500;
+    const SLOP = 10; //How far (px) the finger may wander and still count as holding still
+    let timer = null, start = null, fired = false, touching = false;
+    let cancel = () => {clearTimeout(timer); timer = null;};
+
+    document.addEventListener("touchstart", (e) =>
+    {
+        cancel();
+        fired = false;
+        touching = e.touches.length == 1;
+        if(!touching){return;}
+
+        let t = e.touches[0];
+        start = {x: t.clientX, y: t.clientY, target: e.target};
+        timer = setTimeout(() =>
+        {
+            timer = null;
+            fired = true;
+            let target = document.elementFromPoint(start.x, start.y) ?? start.target;
+            target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y, screenX: start.x, screenY: start.y, button: 2, buttons: 2}));
+            try{navigator.vibrate?.(15);}catch(err){}
+        }, HOLD_MS);
+    }, {passive: true});
+
+    document.addEventListener("touchmove", (e) =>
+    {
+        let t = e.touches[0];
+        if(start && t && Math.hypot(t.clientX - start.x, t.clientY - start.y) > SLOP){cancel();}
+    }, {passive: true});
+
+    document.addEventListener("touchend", (e) =>
+    {
+        cancel();
+        touching = false;
+        if(fired){e.preventDefault();} //The long-press already acted: no click as well
+    }, {passive: false});
+
+    document.addEventListener("touchcancel", () => {cancel(); touching = false;}, {passive: true});
+
+    //Android sends its own right-click on a long-press: use whichever comes first, not both
+    document.addEventListener("contextmenu", (e) =>
+    {
+        if(!e.isTrusted || !touching){return;}
+        if(fired){e.preventDefault(); e.stopImmediatePropagation(); return;}
+        cancel();
+        fired = true;
+    }, true);
+})();
+
 /**
  * Pressing Enter in a text box inside `container` clicks `button` (or the button a function
  * returns), like a form's submit. Not in big text areas (Enter makes a new line there), and not
