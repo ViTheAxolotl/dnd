@@ -387,7 +387,7 @@ export function richEditor(textarea)
     //The whole box (toolbar + text) keeps the textarea's height, so pages laid out around the
     //boxes (the sheet's rows) still line up
     let height = textarea.style.height || textarea.style.minHeight;
-    if(height){box.style.height = height; box.classList.add("rtSized");}
+    if(height){box.style.height = height; box.dataset.height = height; box.classList.add("rtSized");}
     if(textarea.style.padding){edit.style.padding = textarea.style.padding;}
 
     let savedRange = null; //Where the cursor was, so the toolbar acts there even after a tap elsewhere
@@ -1071,6 +1071,34 @@ export function richEditor(textarea)
 
     textarea.richEditor = edit;
     return edit;
+}
+
+/**
+ * Lines up boxes that sit side by side: in each group (a list of textarea ids), the shorter
+ * boxes are stretched so all their bottom edges (and the labels under them) are level.
+ * Boxes start from their own height each time, so it can be run again after the page
+ * changes size. A few passes, because stretching one box can move the others a little.
+ */
+export function alignBottoms(groups, root = document)
+{
+    let boxes = groups.map((ids) => ids.map((id) => root.querySelector(`.rtBox[data-for="${CSS.escape(id)}"]`)).filter(Boolean)).filter((g) => g.length > 1);
+    for(let box of boxes.flat()){if(box.dataset.height){box.style.height = box.dataset.height;}}
+
+    for(let pass = 0; pass < 4; pass++)
+    {
+        let moved = false;
+        for(let group of boxes)
+        {
+            let bottoms = group.map((b) => b.getBoundingClientRect().bottom);
+            let lowest = Math.max(...bottoms);
+            group.forEach((b, i) =>
+            {
+                let short = lowest - bottoms[i];
+                if(short > 0.25){b.style.height = `${(b.getBoundingClientRect().height + short).toFixed(2)}px`; moved = true;}
+            });
+        }
+        if(!moved){break;}
+    }
 }
 
 /** Turns every textarea matching `selector` inside `root` into a formatting box. */
