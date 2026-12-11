@@ -2944,3 +2944,40 @@ textarea.rtSource { display: none !important; }
 .rtBox .rtBar select.rtFont { width: 118px; }
 .rtBox .rtBar select.rtSize { width: 84px; }
 .rtBox.rtDragging, .rtBox.rtDragging * { user-select: none; -webkit-user-select: none; }
+
+/* --- Mini doc v3: boxes keep their page height; the show/hide button lives in the toolbar --- */
+.rtBox.rtSized { overflow: hidden; resize: vertical; }             /* toolbar + text = the old box's height */
+.rtBox.rtSized .rtEdit { height: auto; min-height: 0; flex: 1 1 0; resize: none; }
+.rtBox .rtBar.rtMain { padding-right: 4px; }
+.rtBox .rtBar button.rtToggle
+{
+    position: static;
+    margin-left: auto;
+    width: auto;
+    min-width: 30px;
+    padding: 0 6px;
+    gap: 4px;
+    opacity: 1;
+    background: transparent;
+}
+.rtToggleText { display: none; font-family: var(--font-body); font-size: .85rem; }
+.rtBox.rtCollapsed .rtBar.rtMain { display: flex; padding: 1px 4px; background: #ece0c0; }
+.rtBox.rtCollapsed .rtBar.rtMain > :not(.rtToggle) { display: none; }
+.rtBox.rtCollapsed .rtBar button.rtToggle
+{
+    height: 22px;
+    opacity: 1;
+    background: rgba(201, 162, 74, .25);
+    border-color: rgba(125, 98, 48, .55);
+    color: var(--ink);
+}
+.rtBox.rtCollapsed .rtBar button.rtToggle:hover { background: rgba(201, 162, 74, .45); }
+.rtBox.rtCollapsed .rtBar button.rtToggle svg { width: 14px; height: 14px; }
+.rtBox.rtCollapsed .rtToggleText { display: inline; }
+.rtBox.rtCollapsed .rtEdit { padding-right: 10px; }
+/* The box sits on its line exactly like the old textarea (its bottom on the line, same gap under
+   it), so the sheet's rows line up; the toolbar and text stack inside .rtInner */
+.rtBox { display: inline-block; vertical-align: baseline; overflow: hidden; }
+.rtInner { display: flex; flex-direction: column; height: 100%; }
+#statPastePreview.statForm .rtBox, #interactiveScreen .rtBox { display: block; width: 100%; }
+.rtMenu { position: fixed; top: 0; left: 0; z-index: 4000; }

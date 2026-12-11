@@ -9,8 +9,9 @@
  *   reading); that choice is remembered for every box.
  * Inside a table a second row of tools appears: add a row above / below, add a column left /
  * right, delete the row / column, header row on or off, column / row / table size, even
- * columns, delete the table. With a mouse, drag a column's edge, a row's bottom edge or the
- * table's right edge to resize them. Columns keep their widths while typing.
+ * columns, table left / centre / right, delete the table. With a mouse, drag a column's edge
+ * or a row's bottom edge to resize them, the table's left or right edge to make it narrower
+ * or wider, and its top edge to slide it left or right. Columns keep their widths while typing.
  * Ctrl/Cmd+B, I, U, Z and Y work too; Tab / Shift+Tab move a list item in or out, and in a
  * table Tab moves to the next cell (adding a row at the end).
  *
@@ -24,7 +25,8 @@
  * Saved text only ever contains these tags: b, strong, i, em, u, s, h3, h4, h5, ul, ol, li,
  * div, p, br, hr, span, table, colgroup, col, thead, tbody, tr, th, td; and only these
  * styles: text-align; colour, background colour, one of the fonts below and a size word on
- * spans; widths (%) on tables and columns; heights (px) on rows. Everything else is removed, so nothing typed or
+ * spans; widths (%) and a left margin (%) on tables, widths (%) on columns; heights (px)
+ * on rows. Everything else is removed, so nothing typed or
  * pasted can run as code.
  *
  * Helpers for showing or reading saved text elsewhere:
@@ -208,6 +210,11 @@ export function sanitizeRich(html)
                 let w = percent(st?.width);
                 if(w != null){copy.style.width = `${Math.round(w * 10) / 10}%`;}
             }
+            if(tag == "TABLE") //Moved / centred: its distance from the left
+            {
+                let m = String(st?.marginLeft ?? "").match(/^(\d+(?:\.\d+)?)%$/);
+                if(m && parseFloat(m[1]) > 0){copy.style.marginLeft = `${Math.min(85, Math.round(parseFloat(m[1]) * 10) / 10)}%`;}
+            }
             if(tag == "TR")
             {
                 let h = String(st?.height ?? "").match(/^(\d+(?:\.\d+)?)px$/);
@@ -345,6 +352,7 @@ const TABLE_TOOLS = [
     ["delRow", "− Row"], ["delCol", "− Column"], ["header", "Header row"], null,
     ["colNarrow", "Column narrower"], ["colWider", "Column wider"], ["rowShorter", "Row shorter"], ["rowTaller", "Row taller"],
     ["tableNarrow", "Table narrower"], ["tableWider", "Table wider"], ["evenCols", "Even columns"], null,
+    ["tableLeft", "Table left"], ["tableCentre", "Table centre"], ["tableRight", "Table right"], null,
     ["delTable", "Delete table"],
 ];
 
@@ -362,7 +370,7 @@ export function richEditor(textarea)
     let el = (tag, cls) => {let e = doc.createElement(tag); if(cls){e.className = cls;} return e;};
 
     let box = el("div", "rtBox");
-    let bar = el("div", "rtBar");
+    let bar = el("div", "rtBar rtMain");
     bar.setAttribute("role", "toolbar");
     let tableBar = el("div", "rtBar rtTableBar");
     tableBar.hidden = true;
@@ -376,8 +384,10 @@ export function richEditor(textarea)
     //Same size and place as the textarea it replaces
     let inline = textarea.getAttribute("style") ?? "";
     box.setAttribute("style", inline.replace(/(^|;)\s*(height|min-height|padding|display)[^;]*/gi, ""));
+    //The whole box (toolbar + text) keeps the textarea's height, so pages laid out around the
+    //boxes (the sheet's rows) still line up
     let height = textarea.style.height || textarea.style.minHeight;
-    if(height){edit.style.height = height;}
+    if(height){box.style.height = height; box.classList.add("rtSized");}
     if(textarea.style.padding){edit.style.padding = textarea.style.padding;}
 
     let savedRange = null; //Where the cursor was, so the toolbar acts there even after a tap elsewhere
@@ -420,7 +430,21 @@ export function richEditor(textarea)
         return menu;
     };
 
-    let toggleMenu = (menu) => {let open = menu.hidden; closeMenus(); menu.hidden = !open;};
+    //Pop-ups float above the page (the box clips anything outside it), just under their button
+    let toggleMenu = (menu) =>
+    {
+        let open = menu.hidden;
+        closeMenus();
+        if(!open){return;}
+        menu.hidden = false;
+        let r = menu.parentElement.getBoundingClientRect();
+        let view = doc.defaultView;
+        let left = Math.max(4, Math.min(r.left, view.innerWidth - menu.offsetWidth - 4));
+        let top = r.bottom + 4;
+        if(top + menu.offsetHeight > view.innerHeight - 4){top = Math.max(4, r.top - menu.offsetHeight - 4);}
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+    };
 
     for(let tool of TOOLS)
     {
@@ -549,7 +573,7 @@ export function richEditor(textarea)
     //Hide / show the toolbar (remembered for every box on this device)
     let toggle = el("button", "rtToggle");
     toggle.type = "button";
-    toggle.innerHTML = SVG(`<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>`);
+    toggle.innerHTML = SVG(`<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>`) + `<span class="rtToggleText">Format</span>`;
     toggle.addEventListener("mousedown", (e) => e.preventDefault());
     let showBar = (hidden) =>
     {
@@ -570,10 +594,15 @@ export function richEditor(textarea)
     doc.addEventListener("rtToolbars", (e) => showBar(e.detail));
     showBar(hiddenNow());
 
-    box.appendChild(toggle);
-    box.appendChild(bar);
-    box.appendChild(tableBar);
-    box.appendChild(edit);
+    bar.appendChild(toggle); //Last in the toolbar; when the toolbar is hidden it stays as a small "Format" strip
+
+    //The box sits in the page exactly like the textarea did (same size, same place on its line);
+    //the toolbar and text are stacked inside it
+    let inner = el("div", "rtInner");
+    inner.appendChild(bar);
+    inner.appendChild(tableBar);
+    inner.appendChild(edit);
+    box.appendChild(inner);
     textarea.parentNode.insertBefore(box, textarea);
     textarea.classList.add("rtSource");
     textarea.tabIndex = -1;
@@ -659,6 +688,16 @@ export function richEditor(textarea)
         table.prepend(group);
         setWidths([...group.children], widths);
         return [...group.children];
+    };
+    //A table's place: width and distance from the left, both in % of the box's width
+    let editSpace = () => {let cs = getComputedStyle(edit); return (edit.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) || 1;};
+    let tablePlace = (table) => ({width: parseFloat(table.style.width) || 100, left: parseFloat(table.style.marginLeft) || 0});
+    let placeTable = (table, left, width) =>
+    {
+        width = Math.round(Math.min(100, Math.max(15, width)));
+        left = Math.round(Math.min(100 - width, Math.max(0, left)) * 10) / 10;
+        table.style.width = `${width}%`;
+        if(left > 0){table.style.marginLeft = `${left}%`;} else{table.style.removeProperty("margin-left");}
     };
     let colgroupFirst = (table) => {let g = [...table.children].find((c) => c.tagName == "COLGROUP"); if(g && table.firstElementChild != g){table.prepend(g);}};
 
@@ -811,8 +850,20 @@ export function richEditor(textarea)
             case "tableWider":
             {
                 ensureCols(table);
-                let now = parseFloat(table.style.width) || 100;
-                table.style.width = `${Math.min(100, Math.max(20, now + (action == "tableWider" ? 10 : -10)))}%`;
+                let {left, width} = tablePlace(table);
+                let centred = left > 0 && Math.abs(left - (100 - width) / 2) < 1;
+                let wider = Math.min(100, Math.max(20, width + (action == "tableWider" ? 10 : -10)));
+                placeTable(table, centred ? (100 - wider) / 2 : Math.min(left, 100 - wider), wider);
+                break;
+            }
+
+            case "tableLeft":
+            case "tableCentre":
+            case "tableRight":
+            {
+                ensureCols(table);
+                let {width} = tablePlace(table);
+                placeTable(table, action == "tableLeft" ? 0 : action == "tableRight" ? 100 - width : (100 - width) / 2, width);
                 break;
             }
 
@@ -850,7 +901,8 @@ export function richEditor(textarea)
         let index = [...row.children].indexOf(cell);
         const EDGE = 5;
         if(Math.abs(e.clientX - r.right) <= EDGE){return index == row.children.length - 1 ? {type: "table", table} : {type: "col", table, index};}
-        if(Math.abs(e.clientX - r.left) <= EDGE && index > 0){return {type: "col", table, index: index - 1};}
+        if(Math.abs(e.clientX - r.left) <= EDGE){return index > 0 ? {type: "col", table, index: index - 1} : {type: "tableLeft", table};}
+        if(Math.abs(e.clientY - r.top) <= EDGE && row == table.querySelector("tr")){return {type: "move", table};}
         if(Math.abs(e.clientY - r.bottom) <= EDGE){return {type: "row", table, row};}
         return null;
     };
@@ -860,7 +912,7 @@ export function richEditor(textarea)
         if(!drag)
         {
             let edge = edgeAt(e);
-            edit.style.cursor = !edge ? "" : edge.type == "row" ? "row-resize" : "col-resize";
+            edit.style.cursor = !edge ? "" : edge.type == "row" ? "row-resize" : edge.type == "move" ? "move" : "col-resize";
             return;
         }
 
@@ -878,10 +930,19 @@ export function richEditor(textarea)
             widths[i + 1] = pair - left;
             setWidths(drag.cols, widths);
         }
-        else if(drag.type == "table")
+        else if(drag.type == "table" || drag.type == "tableLeft" || drag.type == "move")
         {
-            let space = edit.clientWidth - parseFloat(getComputedStyle(edit).paddingLeft) - parseFloat(getComputedStyle(edit).paddingRight);
-            drag.table.style.width = `${Math.round(Math.min(100, Math.max(15, (drag.tableWidth + dx) / space * 100)))}%`;
+            let shift = dx / drag.space * 100; //Pointer movement in % of the box's width
+            let left = drag.left, width = drag.width;
+            if(drag.type == "table"){width = Math.min(100 - left, Math.max(15, drag.width + shift));}
+            if(drag.type == "tableLeft") //The right edge stays put
+            {
+                let right = drag.left + drag.width;
+                left = Math.min(right - 15, Math.max(0, drag.left + shift));
+                width = right - left;
+            }
+            if(drag.type == "move"){left = Math.min(100 - width, Math.max(0, drag.left + shift));}
+            placeTable(drag.table, left, width);
         }
         else{drag.row.style.height = `${Math.round(Math.min(800, Math.max(16, drag.height + dy)))}px`;}
     });
@@ -891,9 +952,12 @@ export function richEditor(textarea)
         let edge = edgeAt(e);
         if(!edge){return;}
         e.preventDefault();
-        drag = {...edge, x: e.clientX, y: e.clientY, tableWidth: edge.table.getBoundingClientRect().width};
+        drag = {...edge, x: e.clientX, y: e.clientY, tableWidth: edge.table.getBoundingClientRect().width, space: editSpace()};
         if(edge.type != "row"){drag.cols = ensureCols(edge.table); drag.widths = widthsOf(drag.cols);}
         else{drag.height = edge.row.getBoundingClientRect().height;}
+        let at = tablePlace(edge.table);
+        drag.left = at.left;
+        drag.width = at.width;
         box.classList.add("rtDragging");
         try{edit.setPointerCapture(e.pointerId);}catch(err){}
     });
@@ -1001,6 +1065,7 @@ export function richEditor(textarea)
 
     doc.addEventListener("selectionchange", refresh);
     doc.addEventListener("mousedown", (e) => {if(!box.contains(e.target)){closeMenus();}});
+    doc.addEventListener("scroll", (e) => {if(!e.target?.closest?.(".rtMenu")){closeMenus();}}, true); //Floating pop-ups close when anything scrolls
     edit.addEventListener("keyup", refresh);
     edit.addEventListener("mouseup", refresh);
 
