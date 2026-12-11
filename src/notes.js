@@ -18,6 +18,7 @@
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, reload, placeBefore, dbRef, character, submitOnEnter } from '../js/viMethods.js';
+import { richEditor, richHtml } from '../js/richText.js';
 
 let wholeNotes = {};
 let player;
@@ -167,6 +168,7 @@ function createEditableNote(title, text, pos, display)
     cardText.style.width = "50vw";
     cardText.style.height = "20vh";
     display.appendChild(cardText);
+    richEditor(cardText); //Formatting toolbar
 
     let cardPos = document.createElement("select");
     cardPos.style.width = "5vw";
@@ -268,10 +270,10 @@ function createNoteCard(title, text)
 
     for(let i = 0; i < text.length; i++) //For each sentence in the card
     {
-        let cardText = document.createElement("p");
-        cardText.setAttribute("class", "card-text");
+        let cardText = document.createElement("div");
+        cardText.setAttribute("class", "card-text richText");
         cardText.style.margin = "3px";
-        cardText.innerHTML = text[i];
+        cardText.innerHTML = richHtml(text[i]); //Formatting kept, anything unsafe removed
         cardBody.appendChild(cardText);
     }
     
@@ -323,9 +325,10 @@ async function addNote()
         {
             if(child.tagName != 'DIV'){continue;}
             
-            let title = child.children[0].children[0].value;
-            let text = child.children[0].children[1].value;
-            let pos = parseInt(child.children[0].children[2].value);
+            let body = child.children[0];
+            let title = body.querySelector("input.card-title").value;
+            let text = body.querySelector("textarea").value; //The formatting box keeps its text here
+            let pos = parseInt(body.querySelector("select").value);
 
             if(!poses.includes(pos)){poses.push(pos);}
             else{alert("Can't have repeating order positions."); upload = false;}

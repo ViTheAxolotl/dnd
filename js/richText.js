@@ -1,0 +1,754 @@
+/**
+ * richText.js — "mini doc" formatting for the multi-line text boxes (the same file is on the
+ * D&D site and the Sheets site: keep the two copies the same).
+ *
+ * richEditor(textarea) turns a <textarea> into a box with a toolbar:
+ *   undo / redo, paragraph style (Normal, Heading 1-3), bold, italic, underline,
+ *   strikethrough, text colour, highlight, bullet list, numbered list, align left / centre /
+ *   right, table, divider line, clear formatting.
+ * Inside a table a second row of tools appears: add a row above / below, add a column left /
+ * right, delete the row / column, header row on or off, delete the table.
+ * Ctrl/Cmd+B, I, U, Z and Y work too; Tab / Shift+Tab move a list item in or out, and in a
+ * table Tab moves to the next cell (adding a row at the end).
+ *
+ * The textarea stays in the page (hidden) and keeps the box's value, so all the code that
+ * already reads, fills and saves these boxes keeps working:
+ *   - reading textarea.value gives the formatted text (simple, safe HTML)
+ *   - setting textarea.value shows it in the box (old plain text is converted: lines that
+ *     start with "•" or "{@Choice}" become a bullet list)
+ *   - typing fires "input" on the textarea (autosave) and leaving the box fires "change"
+ *
+ * Saved text only ever contains these tags: b, strong, i, em, u, s, h3, h4, h5, ul, ol, li,
+ * div, p, br, hr, span, table, thead, tbody, tr, th, td; and only these styles: text-align,
+ * and colour / background colour on spans. Everything else is removed, so nothing typed or
+ * pasted can run as code.
+ *
+ * Helpers for showing or reading saved text elsewhere:
+ *   richHtml(value)    -> safe HTML to show (plain text becomes paragraphs and bullet lists)
+ *   richToPlain(value) -> plain text with line breaks (for Discord and alerts)
+ *   richToCodes(value) -> the same, but bullet items written as "{@Choice} ..." lines, the
+ *                         way spell and ability descriptions have always been written, so
+ *                         everything that reads roll codes keeps working
+ *   isRich(value)      -> true if the value is formatted text (has tags)
+ */
+
+const ALLOWED = new Set(["B", "STRONG", "I", "EM", "U", "S", "H3", "H4", "H5", "UL", "OL", "LI", "DIV", "P", "BR", "HR", "SPAN",
+    "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"]);
+const RENAME = {STRIKE: "S", DEL: "S", INS: "U", H1: "H3", H2: "H4", H6: "H5", TFOOT: "TBODY", FONT: "SPAN", MARK: "SPAN"};
+const ALIGNABLE = new Set(["DIV", "P", "LI", "UL", "OL", "H3", "H4", "H5", "TD", "TH"]);
+const DROP = new Set(["SCRIPT", "STYLE", "TEMPLATE", "IFRAME", "OBJECT", "EMBED", "HEAD", "TITLE", "META", "LINK", "SVG", "MATH", "NOSCRIPT", "CANVAS", "VIDEO", "AUDIO", "IMG", "INPUT", "BUTTON", "SELECT", "TEXTAREA", "FORM"]);
+const BLOCKISH = new Set(["SECTION", "ARTICLE", "BLOCKQUOTE", "PRE", "HEADER", "FOOTER", "ASIDE", "NAV", "MAIN", "FIGURE", "FIGCAPTION", "DL", "DT", "DD", "ADDRESS", "CENTER"]);
+const ALIGNS = ["left", "center", "right"];
+const RICH_TAG = /<\/?(b|strong|i|em|u|s|h3|h4|h5|ul|ol|li|div|p|br|hr|span|table|thead|tbody|tr|th|td)\b[^>]*>/i;
+
+/** Colours offered by the toolbar (they read well on the parchment). */
+export const TEXT_COLOURS = [["Ink", ""], ["Dark red", "#8b1e1e"], ["Red", "#c0392b"], ["Orange", "#b9661b"], ["Gold", "#8a6d1f"], ["Green", "#2e6b2e"], ["Teal", "#1f6b6b"], ["Blue", "#1f4e8b"], ["Purple", "#5e3a8b"], ["Grey", "#6b6257"]];
+export const HIGHLIGHTS = [["None", ""], ["Yellow", "#f7e27a"], ["Green", "#c6e7a6"], ["Blue", "#bcd7f2"], ["Pink", "#f2c1d1"], ["Orange", "#f5c99b"], ["Purple", "#d9c7ef"], ["Grey", "#d6cfc3"]];
+
+/** True if the value is formatted text (has any of the tags the editor makes). */
+export function isRich(value)
+{
+    return RICH_TAG.test(String(value ?? ""));
+}
+
+function escapeHtml(text)
+{
+    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** A CSS colour only if it's a plain #hex or rgb()/rgba() value (nothing else is kept). */
+function safeColour(value)
+{
+    let v = String(value ?? "").trim().toLowerCase();
+    if(/^#[0-9a-f]{3,8}$/.test(v)){return v;}
+    if(/^rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+%?\s*)?\)$/.test(v)){return v;}
+    return "";
+}
+
+/** Black, white and transparent add nothing on the parchment (pasted text is full of them). */
+function plainColour(v)
+{
+    let s = v.replace(/\s/g, "");
+    return ["#000", "#000000", "rgb(0,0,0)", "#fff", "#ffffff", "rgb(255,255,255)", "rgba(0,0,0,0)", "transparent"].includes(s) || /^rgba\([\d.,]+,0\)$/.test(s);
+}
+
+/**
+ * Old plain text as formatted text: each line is a line of its own, and lines that start
+ * with "•" (the sheet's old automatic bullets) or "{@Choice}" become a bullet list.
+ */
+export function plainToRich(text)
+{
+    let lines = String(text ?? "").replace(/\r/g, "").split("\n");
+    let html = "";
+    let list = false;
+
+    for(let raw of lines)
+    {
+        let bullet = raw.match(/^\s*(?:•|\{@Choice\})\s*(.*)$/i);
+
+        if(bullet)
+        {
+            if(!list){html += "<ul>"; list = true;}
+            html += `<li>${escapeHtml(bullet[1]) || "<br>"}</li>`;
+            continue;
+        }
+
+        if(list){html += "</ul>"; list = false;}
+        html += `<div>${escapeHtml(raw) || "<br>"}</div>`;
+    }
+
+    if(list){html += "</ul>";}
+    return html;
+}
+
+/** Keeps only the allowed tags, alignment and colours; anything else is unwrapped (its text kept). */
+export function sanitizeRich(html)
+{
+    let doc = new DOMParser().parseFromString(`<body>${String(html ?? "")}</body>`, "text/html");
+    let make = (tag) => doc.createElement(tag);
+
+    let clean = (node, out) =>
+    {
+        for(let child of [...node.childNodes])
+        {
+            if(child.nodeType == 3) //Text
+            {
+                out.appendChild(doc.createTextNode(child.nodeValue.replace(/\n/g, " ")));
+                continue;
+            }
+
+            if(child.nodeType != 1){continue;} //Comments etc.
+            let original = child.tagName;
+            if(DROP.has(original)){continue;}
+            let tag = RENAME[original] ?? original;
+            let st = child.style;
+
+            if(!ALLOWED.has(tag)) //Unknown tag: keep what's inside it
+            {
+                if(BLOCKISH.has(tag) || /^H\d$/.test(tag)){let block = make("div"); clean(child, block); out.appendChild(block);}
+                else{clean(child, out);}
+                continue;
+            }
+
+            let copy = make(tag.toLowerCase());
+
+            //Alignment on blocks and table cells
+            let align = (st?.textAlign || child.getAttribute("align") || "").toLowerCase();
+            if(align == "start"){align = "left";}
+            if(align == "end"){align = "right";}
+            if(ALIGNABLE.has(tag) && ALIGNS.includes(align) && align != "left"){copy.style.textAlign = align;}
+
+            if(tag == "SPAN") //Colours, and bold/italic/underline/strike written as styles
+            {
+                let colour = safeColour(original == "FONT" ? child.getAttribute("color") : st?.color);
+                let back = safeColour(st?.backgroundColor || (original == "MARK" ? "#f7e27a" : ""));
+                if(colour && !plainColour(colour)){copy.style.color = colour;}
+                if(back && !plainColour(back)){copy.style.backgroundColor = back;}
+
+                let inner = copy;
+                let wrap = (t) => {let e = make(t); inner.appendChild(e); inner = e;};
+                if(st && (st.fontWeight == "bold" || parseInt(st.fontWeight) >= 600)){wrap("b");}
+                if(st && st.fontStyle == "italic"){wrap("i");}
+                let deco = st ? (st.textDecoration || st.textDecorationLine || "") : "";
+                if(/underline/.test(deco)){wrap("u");}
+                if(/line-through/.test(deco)){wrap("s");}
+                clean(child, inner);
+
+                if(!copy.getAttribute("style")) //No colour: the span itself adds nothing
+                {
+                    while(copy.firstChild){out.appendChild(copy.firstChild);}
+                    continue;
+                }
+
+                out.appendChild(copy);
+                continue;
+            }
+
+            if(tag == "HR" || tag == "BR"){out.appendChild(copy); continue;}
+            clean(child, copy);
+            out.appendChild(copy);
+        }
+    };
+
+    let holder = make("div");
+    clean(doc.body, holder);
+
+    //Tables must keep their shape: rows only in tables, cells only in rows
+    for(let tr of [...holder.querySelectorAll("tr")]){if(!tr.closest("table")){tr.replaceWith(...tr.childNodes);}}
+    for(let cell of [...holder.querySelectorAll("td, th")]){if(!cell.closest("tr")){let d = make("div"); d.append(...cell.childNodes); cell.replaceWith(d);}}
+    for(let table of [...holder.querySelectorAll("table")]){if(!table.querySelector("td, th")){table.remove();}}
+    return holder.innerHTML;
+}
+
+/** Safe HTML to show a saved value (formatted or old plain text). */
+export function richHtml(value)
+{
+    let text = String(value ?? "");
+    if(text.trim() == ""){return "";}
+    return isRich(text) ? sanitizeRich(text) : plainToRich(text);
+}
+
+/** Plain text with line breaks, for Discord, alerts and anything that reads codes. */
+export function richToPlain(value, {bullet = "• "} = {})
+{
+    let text = String(value ?? "");
+    if(!isRich(text)){return text;}
+
+    let doc = new DOMParser().parseFromString(`<body>${sanitizeRich(text)}</body>`, "text/html");
+    let lines = [];
+    let line = "";
+    let push = () => {lines.push(line); line = "";};
+    let cellText = (cell) => cell.textContent.replace(/\s+/g, " ").trim();
+
+    let walk = (node, listType, number) =>
+    {
+        for(let child of node.childNodes)
+        {
+            if(child.nodeType == 3){line += child.nodeValue; continue;}
+            if(child.nodeType != 1){continue;}
+            let tag = child.tagName;
+
+            if(tag == "BR"){push(); continue;}
+            if(tag == "HR"){if(line.trim() != ""){push();} line = "———"; push(); continue;}
+
+            if(tag == "TABLE") //One line per row: "cell | cell | cell"
+            {
+                if(line.trim() != ""){push();}
+                for(let tr of child.querySelectorAll("tr")){line = [...tr.children].map(cellText).join(" | "); push();}
+                continue;
+            }
+
+            if(tag == "UL" || tag == "OL"){if(line.trim() != ""){push();} let n = {count: 0}; walk(child, tag, n); continue;}
+
+            if(tag == "LI")
+            {
+                if(line.trim() != ""){push();}
+                number.count++;
+                line = listType == "OL" ? `${number.count}. ` : bullet;
+                walk(child, listType, number);
+                push();
+                continue;
+            }
+
+            if(["DIV", "P", "H3", "H4", "H5"].includes(tag))
+            {
+                if(line.trim() != ""){push();}
+                walk(child, listType, number);
+                if(line != ""){push();}
+                continue;
+            }
+
+            walk(child, listType, number);
+        }
+    };
+
+    walk(doc.body, null, {count: 0});
+    if(line != ""){push();}
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** A description in the site's plain roll-code format (bullets as {@Choice} lines). */
+export function richToCodes(value)
+{
+    return richToPlain(value, {bullet: "{@Choice} "});
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  The editor                                                                          *
+ * ------------------------------------------------------------------------------------ */
+
+const SVG = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ICONS = {
+    undo: SVG(`<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>`),
+    redo: SVG(`<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>`),
+    bold: "<b>B</b>",
+    italic: "<i>I</i>",
+    underline: "<u>U</u>",
+    strikeThrough: "<s>S</s>",
+    foreColor: SVG(`<path d="M7 16L12 4l5 12M9 12h6"/><rect class="swatch" x="4" y="19" width="16" height="3" rx="1"/>`),
+    hiliteColor: SVG(`<path d="M6 15l7-9 4 3-7 9H6z"/><rect class="swatch" x="4" y="19" width="16" height="3" rx="1"/>`),
+    insertUnorderedList: SVG(`<circle cx="5" cy="7" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="5" cy="17" r="1.6"/><path d="M9 7h11M9 12h11M9 17h11"/>`),
+    insertOrderedList: SVG(`<path d="M10 7h10M10 12h10M10 17h10"/><text x="2.5" y="9" font-size="6.5">1</text><text x="2.5" y="14" font-size="6.5">2</text><text x="2.5" y="19" font-size="6.5">3</text>`),
+    justifyLeft: SVG(`<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>`),
+    justifyCenter: SVG(`<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>`),
+    justifyRight: SVG(`<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>`),
+    table: SVG(`<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9.5h18M3 15h18M9 4v16M15 4v16"/>`),
+    insertHorizontalRule: SVG(`<path d="M3 12h18"/><path d="M7 7h10M7 17h10" stroke-opacity=".35"/>`),
+    removeFormat: SVG(`<path d="M6 5h12M12 5l-3 14M15 13l5 5M20 13l-5 5"/>`),
+};
+
+//The toolbar, in order (null = a divider)
+const TOOLS = [
+    ["undo", "Undo (Ctrl+Z)"], ["redo", "Redo (Ctrl+Y)"], null,
+    ["style", "Paragraph style"], null,
+    ["bold", "Bold (Ctrl+B)"], ["italic", "Italic (Ctrl+I)"], ["underline", "Underline (Ctrl+U)"], ["strikeThrough", "Strikethrough"],
+    ["foreColor", "Text colour"], ["hiliteColor", "Highlight"], null,
+    ["insertUnorderedList", "Bullet list"], ["insertOrderedList", "Numbered list"], null,
+    ["justifyLeft", "Align left"], ["justifyCenter", "Align centre"], ["justifyRight", "Align right"], null,
+    ["table", "Table"], ["insertHorizontalRule", "Divider line"], ["removeFormat", "Clear formatting"],
+];
+
+const TABLE_TOOLS = [
+    ["rowAbove", "+ Row above"], ["rowBelow", "+ Row below"], ["colLeft", "+ Column left"], ["colRight", "+ Column right"],
+    ["delRow", "− Row"], ["delCol", "− Column"], ["header", "Header row"], ["delTable", "Delete table"],
+];
+
+const STYLES = [["div", "Normal"], ["h3", "Heading 1"], ["h4", "Heading 2"], ["h5", "Heading 3"]];
+const valueProp = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+
+/**
+ * Turns `textarea` into a formatting box (see the top of this file). Safe to call twice.
+ * Returns the editable area.
+ */
+export function richEditor(textarea)
+{
+    if(!textarea || textarea.richEditor){return textarea?.richEditor;}
+    let doc = textarea.ownerDocument;
+    let el = (tag, cls) => {let e = doc.createElement(tag); if(cls){e.className = cls;} return e;};
+
+    let box = el("div", "rtBox");
+    let bar = el("div", "rtBar");
+    bar.setAttribute("role", "toolbar");
+    let tableBar = el("div", "rtBar rtTableBar");
+    tableBar.hidden = true;
+    let edit = el("div", "rtEdit");
+    edit.contentEditable = "true";
+    edit.setAttribute("role", "textbox");
+    edit.setAttribute("aria-multiline", "true");
+    if(textarea.placeholder){edit.dataset.placeholder = textarea.placeholder;}
+    if(textarea.id){edit.setAttribute("aria-label", textarea.id); box.dataset.for = textarea.id;} //(Its classes aren't copied: code that finds the textarea by class must still find the textarea)
+
+    //Same size and place as the textarea it replaces
+    let inline = textarea.getAttribute("style") ?? "";
+    box.setAttribute("style", inline.replace(/(^|;)\s*(height|min-height|padding|display)[^;]*/gi, ""));
+    let height = textarea.style.height || textarea.style.minHeight;
+    if(height){edit.style.height = height;}
+    if(textarea.style.padding){edit.style.padding = textarea.style.padding;}
+
+    let savedRange = null; //Where the cursor was, so the toolbar acts there even after a tap elsewhere
+    let keepRange = () => {let sel = doc.getSelection(); if(sel?.rangeCount && edit.contains(sel.anchorNode)){savedRange = sel.getRangeAt(0).cloneRange();}};
+    let restoreRange = () =>
+    {
+        let sel = doc.getSelection();
+        //Cursor still in the box: leave it alone (resetting it would forget a colour picked for the next words)
+        if(doc.activeElement == edit && sel?.rangeCount && edit.contains(sel.anchorNode)){return;}
+        edit.focus();
+        if(savedRange && edit.contains(savedRange.startContainer)){sel = doc.getSelection(); sel.removeAllRanges(); sel.addRange(savedRange);}
+    };
+
+    let closeMenus = () => {for(let menu of box.querySelectorAll(".rtMenu")){menu.hidden = true;}};
+    let buttons = {};
+
+    let makeButton = (command, title, onClick) =>
+    {
+        let button = el("button", "rtBtn");
+        button.type = "button";
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        button.innerHTML = ICONS[command] ?? "";
+        button.addEventListener("mousedown", (e) => e.preventDefault()); //Keep the text selected
+        button.addEventListener("click", (e) => {e.preventDefault(); onClick(button);});
+        return button;
+    };
+
+    //A small pop-up under a toolbar button (colours, table size)
+    let makeMenu = (anchor, fill) =>
+    {
+        let wrap = el("span", "rtMenuWrap");
+        let menu = el("div", "rtMenu");
+        menu.hidden = true;
+        menu.addEventListener("mousedown", (e) => e.preventDefault());
+        fill(menu);
+        anchor.parentNode.insertBefore(wrap, anchor);
+        wrap.appendChild(anchor);
+        wrap.appendChild(menu);
+        return menu;
+    };
+
+    let toggleMenu = (menu) => {let open = menu.hidden; closeMenus(); menu.hidden = !open;};
+
+    for(let tool of TOOLS)
+    {
+        if(!tool){bar.appendChild(el("span", "rtGap")); continue;}
+        let [command, title] = tool;
+
+        if(command == "style") //Normal / Heading 1-3
+        {
+            let select = el("select", "rtStyle");
+            select.title = title;
+            select.setAttribute("aria-label", title);
+            for(let [tag, label] of STYLES){let o = el("option"); o.value = tag; o.textContent = label; select.appendChild(o);}
+            select.addEventListener("mousedown", keepRange);
+            select.addEventListener("focus", keepRange);
+            select.addEventListener("change", () =>
+            {
+                restoreRange();
+                //A heading can't be a list item: take the line out of its list first
+                let node = doc.getSelection()?.anchorNode;
+                let item = node && (node.nodeType == 1 ? node : node.parentElement)?.closest?.("li");
+                if(item && edit.contains(item) && select.value != "div"){doc.execCommand(item.parentElement.tagName == "OL" ? "insertOrderedList" : "insertUnorderedList", false, null);}
+                run("formatBlock", select.value);
+            });
+            buttons.style = select;
+            bar.appendChild(select);
+            continue;
+        }
+
+        let button = makeButton(command, title, () =>
+        {
+            if(command == "foreColor" || command == "hiliteColor" || command == "table"){keepRange(); toggleMenu(button.menu); return;}
+            restoreRange();
+            run(command);
+        });
+        buttons[command] = button;
+        bar.appendChild(button);
+
+        if(command == "foreColor" || command == "hiliteColor")
+        {
+            let list = command == "foreColor" ? TEXT_COLOURS : HIGHLIGHTS;
+            button.menu = makeMenu(button, (menu) =>
+            {
+                menu.classList.add("rtPalette");
+                for(let [name, colour] of list)
+                {
+                    let swatch = el("button", "rtSwatch");
+                    swatch.type = "button";
+                    swatch.title = name;
+                    swatch.setAttribute("aria-label", name);
+                    if(colour){swatch.style.background = colour;} else{swatch.classList.add("rtNone");}
+                    swatch.addEventListener("mousedown", (e) => e.preventDefault());
+                    swatch.addEventListener("click", (e) =>
+                    {
+                        e.preventDefault();
+                        closeMenus();
+                        restoreRange();
+                        if(command == "foreColor"){run("foreColor", colour || "#2b1d12");}
+                        else{run("hiliteColor", colour || "initial");} //"initial" ends a highlight cleanly
+                        if(colour){button.querySelector(".swatch")?.setAttribute("style", `fill: ${colour}`);}
+                    });
+                    menu.appendChild(swatch);
+                }
+            });
+        }
+
+        if(command == "table") //Pick a size by pointing at a grid
+        {
+            button.menu = makeMenu(button, (menu) =>
+            {
+                menu.classList.add("rtGrid");
+                let label = el("div", "rtGridLabel");
+                label.textContent = "Table size";
+                let grid = el("div", "rtGridCells");
+                const MAX = 6;
+                let mark = (r, c) =>
+                {
+                    for(let cell of grid.children){cell.classList.toggle("on", cell.dataset.r <= r && cell.dataset.c <= c);}
+                    label.textContent = r ? `${c} × ${r}` : "Table size";
+                };
+                for(let r = 1; r <= MAX; r++)
+                {
+                    for(let c = 1; c <= MAX; c++)
+                    {
+                        let cell = el("button", "rtGridCell");
+                        cell.type = "button";
+                        cell.dataset.r = r;
+                        cell.dataset.c = c;
+                        cell.setAttribute("aria-label", `${c} columns by ${r} rows`);
+                        cell.addEventListener("mouseenter", () => mark(r, c));
+                        cell.addEventListener("focus", () => mark(r, c));
+                        cell.addEventListener("mousedown", (e) => e.preventDefault());
+                        cell.addEventListener("click", (e) => {e.preventDefault(); closeMenus(); mark(0, 0); insertTable(r, c);});
+                        grid.appendChild(cell);
+                    }
+                }
+                menu.appendChild(label);
+                menu.appendChild(grid);
+            });
+        }
+    }
+
+    for(let [action, label] of TABLE_TOOLS)
+    {
+        let button = el("button", "rtBtn rtText");
+        button.type = "button";
+        button.textContent = label;
+        button.dataset.action = action;
+        if(action == "delTable"){button.classList.add("rtDanger");}
+        button.addEventListener("mousedown", (e) => e.preventDefault());
+        button.addEventListener("click", (e) => {e.preventDefault(); tableAction(action);});
+        tableBar.appendChild(button);
+    }
+
+    box.appendChild(bar);
+    box.appendChild(tableBar);
+    box.appendChild(edit);
+    textarea.parentNode.insertBefore(box, textarea);
+    textarea.classList.add("rtSource");
+    textarea.tabIndex = -1;
+    textarea.setAttribute("aria-hidden", "true");
+
+    let syncing = false;
+    let startValue = null;
+    let show = (value) => {edit.innerHTML = richHtml(value);};
+
+    //Setting the textarea's value (as the sheet does when it loads) shows it in the box
+    Object.defineProperty(textarea, "value", {
+        configurable: true,
+        get(){return valueProp.get.call(textarea);},
+        set(v){valueProp.set.call(textarea, v ?? ""); if(!syncing){show(v);}},
+    });
+    show(valueProp.get.call(textarea));
+
+    let save = () =>
+    {
+        let html = sanitizeRich(edit.innerHTML);
+        if(edit.textContent.trim() == "" && !/<(li|table|hr)\b/i.test(html)){html = "";}
+        syncing = true;
+        valueProp.set.call(textarea, html);
+        syncing = false;
+    };
+    let changed = () => {save(); textarea.dispatchEvent(new Event("input", {bubbles: true})); refresh();};
+
+    let run = (command, value = null) =>
+    {
+        let colour = command == "foreColor" || command == "hiliteColor";
+        try{doc.execCommand("styleWithCSS", false, colour);}catch(e){}
+        let done = doc.execCommand(command, false, value);
+        if(command == "hiliteColor" && !done){doc.execCommand("backColor", false, value);}
+        try{doc.execCommand("styleWithCSS", false, false);}catch(e){}
+        changed();
+    };
+
+    /* ---------- Tables ---------- */
+
+    let currentCell = () =>
+    {
+        let node = doc.getSelection()?.anchorNode;
+        let cell = node && (node.nodeType == 1 ? node : node.parentElement)?.closest?.("td, th");
+        return cell && edit.contains(cell) ? cell : null;
+    };
+
+    let placeCursor = (node) =>
+    {
+        if(!node){return;}
+        let range = doc.createRange();
+        range.selectNodeContents(node);
+        range.collapse(true);
+        let sel = doc.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        keepRange();
+    };
+
+    let insertTable = (rows, cols) =>
+    {
+        restoreRange();
+        let cells = Array.from({length: cols}, () => "<td><br></td>").join("");
+        let body = Array.from({length: rows}, () => `<tr>${cells}</tr>`).join("");
+        let before = new Set(edit.querySelectorAll("table"));
+        doc.execCommand("insertHTML", false, `<table><tbody>${body}</tbody></table><div><br></div>`);
+        let made = [...edit.querySelectorAll("table")].find((t) => !before.has(t));
+        changed();
+        placeCursor(made?.querySelector("td"));
+        refresh();
+    };
+
+    let tableAction = (action) =>
+    {
+        restoreRange();
+        let cell = currentCell();
+        if(!cell){return;}
+        let row = cell.parentElement;
+        let table = cell.closest("table");
+        let index = [...row.children].indexOf(cell);
+        let rows = [...table.querySelectorAll("tr")];
+        let newCell = (tag) => {let c = doc.createElement(tag); c.innerHTML = "<br>"; return c;};
+        let inHead = (r) => r.parentElement.tagName == "THEAD";
+
+        switch(action)
+        {
+            case "rowAbove":
+            case "rowBelow":
+            {
+                let copy = doc.createElement("tr");
+                for(let i = 0; i < row.children.length; i++){copy.appendChild(newCell("td"));}
+
+                if(inHead(row)) //Rows go in the body, under the header row
+                {
+                    let tbody = table.querySelector("tbody") ?? table.appendChild(doc.createElement("tbody"));
+                    tbody.prepend(copy);
+                }
+                else{row.parentElement.insertBefore(copy, action == "rowAbove" ? row : row.nextSibling);}
+                placeCursor(copy.children[Math.min(index, copy.children.length - 1)]);
+                break;
+            }
+
+            case "colLeft":
+            case "colRight":
+                for(let r of rows)
+                {
+                    let ref = r.children[index];
+                    let c = newCell(inHead(r) ? "th" : "td");
+                    if(!ref){r.appendChild(c);}
+                    else{r.insertBefore(c, action == "colLeft" ? ref : ref.nextSibling);}
+                }
+                placeCursor(row.children[action == "colLeft" ? index : index + 1]);
+                break;
+
+            case "delRow":
+            {
+                if(rows.length <= 1){tableAction("delTable"); return;}
+                let next = rows[rows.indexOf(row) + 1] ?? rows[rows.indexOf(row) - 1];
+                let part = row.parentElement;
+                row.remove();
+                if(!part.children.length){part.remove();}
+                placeCursor(next?.children[Math.min(index, next.children.length - 1)]);
+                break;
+            }
+
+            case "delCol":
+                if(row.children.length <= 1){tableAction("delTable"); return;}
+                for(let r of rows){r.children[index]?.remove();}
+                placeCursor(row.children[Math.min(index, row.children.length - 1)]);
+                break;
+
+            case "header": //The first row as headings, or back to normal cells
+            {
+                let first = rows[0];
+                let wasHeader = inHead(first);
+                let swapped = doc.createElement("tr");
+                for(let c of first.children)
+                {
+                    let n = doc.createElement(wasHeader ? "td" : "th");
+                    while(c.firstChild){n.appendChild(c.firstChild);}
+                    if(c.style.textAlign){n.style.textAlign = c.style.textAlign;}
+                    swapped.appendChild(n);
+                }
+
+                if(wasHeader)
+                {
+                    let tbody = table.querySelector("tbody") ?? table.appendChild(doc.createElement("tbody"));
+                    tbody.prepend(swapped);
+                    first.parentElement.remove();
+                }
+                else
+                {
+                    let thead = doc.createElement("thead");
+                    thead.appendChild(swapped);
+                    let part = first.parentElement;
+                    first.remove();
+                    if(!part.children.length){part.remove();}
+                    table.prepend(thead);
+                }
+                placeCursor(swapped.children[Math.min(index, swapped.children.length - 1)]);
+                break;
+            }
+
+            case "delTable":
+            {
+                let after = doc.createElement("div");
+                after.innerHTML = "<br>";
+                table.replaceWith(after);
+                placeCursor(after);
+                break;
+            }
+        }
+
+        changed();
+    };
+
+    /* ---------- Keeping the toolbar in step ---------- */
+
+    let refresh = () =>
+    {
+        let sel = doc.getSelection();
+        if(!sel?.anchorNode || !edit.contains(sel.anchorNode)){return;}
+        keepRange();
+        let at = sel.anchorNode.nodeType == 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+
+        for(let [command, button] of Object.entries(buttons))
+        {
+            if(command == "style")
+            {
+                let block = at?.closest?.("h3, h4, h5");
+                button.value = block && edit.contains(block) ? block.tagName.toLowerCase() : "div";
+                continue;
+            }
+            let on = false;
+            try{on = ["bold", "italic", "underline", "strikeThrough", "insertUnorderedList", "insertOrderedList", "justifyCenter", "justifyRight"].includes(command) && doc.queryCommandState(command);}catch(e){}
+            button.classList.toggle("on", on);
+        }
+
+        let cell = currentCell();
+        tableBar.hidden = !cell;
+        if(cell){tableBar.querySelector('[data-action="header"]').classList.toggle("on", cell.closest("table").querySelector("thead") != null);}
+    };
+
+    edit.addEventListener("input", () => {save(); textarea.dispatchEvent(new Event("input", {bubbles: true}));});
+
+    edit.addEventListener("focus", () => {if(startValue == null){startValue = valueProp.get.call(textarea);} box.classList.add("focused");});
+    box.addEventListener("focusout", (e) =>
+    {
+        if(box.contains(e.relatedTarget)){return;} //Still in the box (its menus or style list)
+        box.classList.remove("focused");
+        closeMenus();
+        save();
+        if(startValue != null && valueProp.get.call(textarea) != startValue){textarea.dispatchEvent(new Event("change", {bubbles: true}));}
+        startValue = null;
+    });
+
+    edit.addEventListener("keydown", (e) =>
+    {
+        let mod = e.ctrlKey || e.metaKey;
+        let key = e.key.toLowerCase();
+        if(mod && ["b", "i", "u"].includes(key)){e.preventDefault(); run({b: "bold", i: "italic", u: "underline"}[key]); return;}
+        if(mod && (key == "y" || (key == "z" && e.shiftKey))){e.preventDefault(); run("redo"); return;}
+        if(mod && key == "z"){e.preventDefault(); run("undo"); return;}
+        if(e.key == "Escape"){closeMenus();}
+
+        if(e.key == "Tab")
+        {
+            let cell = currentCell();
+            if(cell) //Next / previous cell; Tab in the last cell adds a row
+            {
+                e.preventDefault();
+                let all = [...cell.closest("table").querySelectorAll("td, th")];
+                let at = all.indexOf(cell);
+                if(e.shiftKey){if(at > 0){placeCursor(all[at - 1]);} return;}
+                if(at < all.length - 1){placeCursor(all[at + 1]); return;}
+                tableAction("rowBelow");
+                return;
+            }
+
+            let node = doc.getSelection()?.anchorNode;
+            let inList = node && (node.nodeType == 1 ? node : node.parentElement)?.closest?.("li");
+            if(inList && edit.contains(inList)){e.preventDefault(); run(e.shiftKey ? "outdent" : "indent");}
+        }
+    });
+
+    //Pasted text keeps simple formatting only (tables from Google Docs / Sheets included)
+    edit.addEventListener("paste", (e) =>
+    {
+        let data = e.clipboardData;
+        if(!data){return;}
+        e.preventDefault();
+        let html = data.getData("text/html");
+        let insert = html ? sanitizeRich(html) : plainToRich(data.getData("text/plain")).replace(/^<div>([\s\S]*)<\/div>$/, "$1");
+        doc.execCommand("insertHTML", false, insert);
+        changed();
+    });
+
+    doc.addEventListener("selectionchange", refresh);
+    doc.addEventListener("mousedown", (e) => {if(!box.contains(e.target)){closeMenus();}});
+    edit.addEventListener("keyup", refresh);
+    edit.addEventListener("mouseup", refresh);
+
+    textarea.richEditor = edit;
+    return edit;
+}
+
+/** Turns every textarea matching `selector` inside `root` into a formatting box. */
+export function richEditors(selector, root = document)
+{
+    for(let textarea of root.querySelectorAll(selector)){richEditor(textarea);}
+}

@@ -4,6 +4,8 @@
  * The same file is used on the D&D and Sheets sites: keep the two copies the same.
  */
 
+import { isRich, sanitizeRich } from './richText.js';
+
 const CLASSES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Witch", "Wizard"];
 
 /* ------------------------------------------------------------------------------------ *
@@ -275,6 +277,8 @@ export function parseAbilityText(raw)
  */
 export function descriptionHtml(description)
 {
+    if(isRich(description)){return `<div class="richText card-text">${sanitizeRich(description)}</div>`;} //Written with the formatting toolbar
+
     let lines = String(description ?? "").replace(/\\n/g, "\n").split("\n");
     let html = "";
     let list = false;

@@ -28,6 +28,7 @@
 
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { toTitleCase, database, createCard, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
+import { isRich, richHtml, richToCodes } from './richText.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -79,11 +80,14 @@ let favoriteRef;
  */
 export function setWholeInteractive(data)
 { 
-    if(!firstRun)
+    if(!firstRun) //On the first load, init() shows it once the page is set up
     {
         displayInteractive();
     }
 }
+
+/** How long a DM Interactive popup stays live after it's sent. */
+const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
 
 /**
  * parent.js calls this whenever character data changes. Updates the AC, infusion %
@@ -101,6 +105,7 @@ export function setWholeCharCont(data)
     {
         firstRun = false;
         init();
+        displayInteractive(); //A popup the DM sent in the last few minutes
     }
 
     if(window.wholeChar[window.player]["bardicInspo"])
@@ -184,7 +189,8 @@ export function setWholeQuests(data)
         if(window.wholeQuests[quest]["activeQuest"])
         {
             questTitle.innerHTML = window.wholeQuests[quest]["name"];
-            questText.innerHTML = window.wholeQuests[quest]["Desc"];
+            questText.innerHTML = richHtml(window.wholeQuests[quest]["Desc"]); //Formatting kept, anything unsafe removed
+            questText.classList.add("richText");
         }
     }
 }
@@ -1705,7 +1711,7 @@ function handleShowActions()
  * components, duration (spells only), then the description. {@Choice} lines become
  * bullet points and {@enter} starts a new paragraph.
  */
-function setUpText(current, lst)
+function setUpText(current, lst, plainOnly = false)
 {
     let txt = [""];
     
@@ -1718,9 +1724,18 @@ function setUpText(current, lst)
 
     let lineNum = txt.length - 1; //Keep track of line number when list is involved.
     
-    if(JSON.stringify(lst[current]["description"]))
+    let fullText = lst[current]["description"];
+
+    //Written with the formatting toolbar: cards show it as written; messages get it as plain lines
+    if(isRich(fullText))
     {
-        let temp = JSON.stringify(lst[current]["description"]).replaceAll("\"", "").split("\\n"); //gets rid of \ and splits it by paragraphs
+        if(!plainOnly){txt.push(`<div class="richText">${richHtml(fullText)}</div>`); return txt;}
+        fullText = richToCodes(fullText);
+    }
+
+    if(JSON.stringify(fullText))
+    {
+        let temp = JSON.stringify(fullText).replaceAll("\"", "").split("\\n"); //gets rid of \ and splits it by paragraphs
 
         for(let t in temp) //For each line in the description
         {
@@ -2013,8 +2028,8 @@ function handleCardClick()
             if(spellLevel) //If it was a spell clicked
             {
                 lastSpell = currentTitle;
-                let spellDisc = db[spellLevel][currentTitle]["description"];
-                if(favorite){spellDisc = window.wholeFavorite["spells"][spellLevel][currentTitle]["description"]}
+                let spellDisc = richToCodes(db[spellLevel][currentTitle]["description"]);
+                if(favorite){spellDisc = richToCodes(window.wholeFavorite["spells"][spellLevel][currentTitle]["description"]);}
 
                 if(window.wholeChar[window.player]["favorites"]["spells"][spellLevel])
                 {
@@ -2059,8 +2074,8 @@ function handleCardClick()
             else
             {
                 lastAbility = currentTitle;
-                let abilityDisc = db[curClass][currentTitle]["description"];
-                if(favorite){abilityDisc = window.wholeFavorite["actions"][curClass][currentTitle]["description"];}
+                let abilityDisc = richToCodes(db[curClass][currentTitle]["description"]);
+                if(favorite){abilityDisc = richToCodes(window.wholeFavorite["actions"][curClass][currentTitle]["description"]);}
 
                 if(window.wholeChar[window.player]["favorites"]["actions"][curClass])
                 {
@@ -2293,10 +2308,10 @@ function handleUseAction(targets, manual = null)
         else{listOf = db[curClass]; lastUse = lastAbility;}
     }
 
-    let description = listOf[lastUse]["description"];
+    let description = richToCodes(listOf[lastUse]["description"]); //Plain text with roll codes, even if written with formatting
     discription = description;
     
-    useInfo = setUpText(lastUse, listOf);
+    useInfo = setUpText(lastUse, listOf, true);
     useInfo = useInfo.join("\n");
 
     if(upcast[0])
@@ -2417,6 +2432,8 @@ function handleUseAction(targets, manual = null)
             let ad_dis = "";
             if(window.wholeRespone["isSpell"]){abilityDisc = window.wholeSpells[window.wholeRespone["ind"]][window.wholeRespone["currentResponse"]]["description"];}
             else{if(db[window.wholeRespone["ind"]]){abilityDisc = db[window.wholeRespone["ind"]][window.wholeRespone["currentResponse"]]["description"];} else{abilityDisc = db["Misc"][window.wholeRespone["currentResponse"]]["description"];}}
+
+            abilityDisc = richToCodes(abilityDisc);
 
             if(window.wholeRespone["currentResponse"] == "Toll the Dead")
             {
@@ -3541,22 +3558,52 @@ async function handleCreateCustom()
  */
 function displayInteractive()
 {
+    let data = window.wholeInteractive;
+    if(!data || (!data["image"] && !data["text"])) //Cleared by the DM: close it if it's showing
+    {
+        if(document.getElementById("viewTitle") && !document.getElementById("cover")?.classList.contains("invisible") && !document.getElementById("viewTitle").classList.contains("invisible") && document.getElementById("viewBorder")?.classList.contains("invisible"))
+        {
+            document.getElementById("hideCover")?.click();
+        }
+        return;
+    }
+
+    //Only popups sent in the last 5 minutes (older ones, and ones from before this had a
+    //time, are ignored), and each one only once on this device
+    let at = parseInt(data["at"]);
+    if(!at || Math.abs(Date.now() - at) > INTERACTIVE_LIFETIME){return;}
+    let seen = null;
+    try{seen = localStorage.getItem("interactiveSeen");}catch(e){}
+    if(seen == String(at)){return;}
+    try{localStorage.setItem("interactiveSeen", String(at));}catch(e){}
+
     let image = document.getElementById("viewToken");
     let text = document.getElementById("viewTitle");
+    let done = document.getElementById("hideCover");
     let viewDiv = document.getElementById("cover");
-    document.getElementById("hideCover").classList.remove("invisible");
-    viewDiv.classList = "";
-    viewDiv.style.zIndex = "1011";
-    viewDiv.style.opacity = .95;
-    text.classList.remove("invisible");
+    if(!image || !text || !done || !viewDiv){return;}
 
-    if(window.wholeInteractive["image"] != "")
+    //Set the popup up from scratch: only the picture, the text and Done
+    for(let elm of viewDiv.children[0].children){elm.classList.add("invisible");}
+    let quick = document.getElementById("quickDiv");
+    if(quick?.children[0]){quick.children[0].classList.add("invisible");}
+    document.getElementById("viewBorder")?.classList.add("invisible");
+    document.getElementById("viewHp")?.classList.add("invisible");
+
+    done.classList.remove("invisible");
+    text.classList.remove("invisible");
+    text.innerHTML = richHtml(data["text"] ?? ""); //Formatting kept, anything unsafe removed
+    text.classList.add("richText");
+    image.removeAttribute("style");
+
+    if(data["image"])
     {
         image.classList.remove("invisible");
-        image.src = window.wholeInteractive["image"];
+        image.src = data["image"];
     }
-    
-    text.innerHTML = window.wholeInteractive["text"];
+
+    viewDiv.classList = "";
+    viewDiv.style.zIndex = "1011";
 }
 
 /**
@@ -3696,8 +3743,8 @@ function handleLoadQuests()
         cardBody.classList = "card-body";
         title.classList = "card-title text-parchment";
         title.innerHTML = questTitle;
-        text.innerHTML = questText;
-        text.classList = "card-text";
+        text.innerHTML = richHtml(questText);
+        text.classList = "card-text richText";
         card.appendChild(cardBody);
         cardBody.appendChild(title);
         cardBody.appendChild(text);

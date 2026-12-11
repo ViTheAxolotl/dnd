@@ -18,6 +18,10 @@
 "use strict";
 import { toTitleCase, setDoc, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
 import { openSpellEditor, shareSpell } from './spellEditor.js';
+import { richEditors, richHtml, isRich } from './richText.js';
+
+//The big multi-line boxes (Features, Equipment, Backstory...) get the formatting toolbar
+richEditors("textarea.stat");
 
 let stats;
 let firstRun = true;
@@ -152,6 +156,16 @@ function showMonsterSheet(token)
 
     let entry = (cell, name, text) =>
     {
+        if(isRich(text)) //Written with the formatting toolbar: shown as written (made safe first)
+        {
+            let box = el("div", "monsterEntry richText");
+            box.innerHTML = richHtml(text);
+            let lead = box.querySelector("div, p, li") ?? box;
+            lead.prepend(el("b", "", `${name}. `));
+            cell.appendChild(box);
+            return;
+        }
+
         let p = el("p", "monsterEntry");
         p.appendChild(el("b", "", `${name}. `));
         p.appendChild(document.createTextNode(value(text)));
@@ -183,7 +197,11 @@ function showMonsterSheet(token)
     list("Legendary Actions", (cell) => {for(let a of m["legendaryActions"] ?? []){entry(cell, a["name"], a["description"]);}});
     if(m["lairActions"]){list("Lair Actions", (cell) => {for(let a of m["lairActions"]){entry(cell, a["name"], a["description"]);}});}
 
-    list("Lore", (cell) => {for(let para of value(m["description"]).split("\n").filter(Boolean)){cell.appendChild(el("p", "monsterEntry", para));}});
+    list("Lore", (cell) =>
+    {
+        if(isRich(m["description"])){let box = el("div", "monsterEntry richText"); box.innerHTML = richHtml(m["description"]); cell.appendChild(box); return;}
+        for(let para of value(m["description"]).split("\n").filter(Boolean)){cell.appendChild(el("p", "monsterEntry", para));}
+    });
     list("Environments", (cell) => {if(m["environments"]){cell.appendChild(el("p", "monsterEntry", m["environments"].join(", ")));}});
 }
 
@@ -622,7 +640,7 @@ function updateStat()
         setStats(this);
     }
 
-    else if(setTo.includes("\n"))
+    else if(setTo.includes("\n") && !this.richEditor) //Plain multi-line text (formatting boxes save their own lists)
     {
         setTo = setTo.split("\n");
 
@@ -788,22 +806,21 @@ function handleExit()
 function handleRightClickRoll(e, type)
 {
     let clicked = e.currentTarget.id
+    let note = "";
     let modifier;
     let mod;
 
     switch(type)
     {
         case "stat": 
-            if(e.currentTarget.innerHTML.includes("+"))
-            {
-                modifier = e.currentTarget.innerHTML.slice(e.currentTarget.innerHTML.indexOf("+"));
-            }
-            
-            else
-            {
-                modifier = e.currentTarget.innerHTML.slice(e.currentTarget.innerHTML.indexOf("-"));
-            }
+        {
+            //The label's text, e.g. "Perception: +6 (Expertise)": just the +6 (its page code isn't shown)
+            let label = e.currentTarget.textContent;
+            let found = label.match(/[+-]\s*\d+/);
+            modifier = found ? found[0].replace(/\s/g, "") : "+0";
+            if(/expertise/i.test(label)){note = " (Expertise)";}
             break;
+        }
 
         case "init":
             modifier = document.getElementById("Initiative").value;
@@ -822,10 +839,10 @@ function handleRightClickRoll(e, type)
 
     let random = Math.random();
     let roll = Math.floor(random * (20)) + mod + 1; //Gives random roll
-    let message = `${parent.player} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}.`;
+    let message = `${parent.player} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}${note}.`;
 
     sendDiscordMessage(message);
-    alert(`Rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}.`);
+    alert(`Rolled (${roll-mod})${modifier} = ${roll} for ${toTitleCase(clicked)}${note}.`); //(** is bold in Discord only)
 
     return false;
 }

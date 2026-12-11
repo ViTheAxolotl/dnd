@@ -25,6 +25,7 @@ import { ref, onValue, get } from 'https://www.gstatic.com/firebasejs/9.15.0/fir
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
+import { richEditor } from '../js/richText.js';
 import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -1263,11 +1264,12 @@ function handleInteractive()
     let screen = make("div", {id: "interactiveScreen"});
     screen.appendChild(make("h3", {textContent: "Send Players a Popup"}));
 
-    let textBox = make("label", {className: "iField"});
+    let textBox = make("div", {className: "iField"}); //A div, not a label: a label would pull clicks away from the formatting box
     textBox.appendChild(make("span", {textContent: "Text"}));
     let text = make("textarea", {id: "iText", placeholder: "What the players should read (optional)"});
     textBox.appendChild(text);
     screen.appendChild(textBox);
+    richEditor(text); //Formatting toolbar
 
     // --- Where the picture comes from ---
     let sourceBox = make("label", {className: "iField"});
@@ -1335,7 +1337,9 @@ function handleInteractive()
 
     let sendButton = make("button", {innerHTML: "Send"});
     sendButton.onclick = () => handleUploadInteractive(text.value, chosen.url);
-    screen.appendChild(addActions(sendButton));
+    let clearButton = make("button", {innerHTML: "Clear Popup", title: "Take the popup off everyone's screen and stop it showing again"});
+    clearButton.onclick = async () => {await deleteDoc("playerChar/Vi/interactive"); clearButton.innerHTML = "Cleared"; clearButton.disabled = true;};
+    screen.appendChild(addActions(sendButton, clearButton));
     submitOnEnter(screen, sendButton); //Enter in the link box sends (the text box keeps Enter for new lines)
     div.appendChild(screen);
 }
@@ -1346,7 +1350,7 @@ function handleInteractive()
 function handleUploadInteractive(text, image)
 {
     if(!String(text ?? "").trim() && !image){alert("Add some text or a picture first."); return;}
-    setDoc("playerChar/Vi/interactive", {"image": `${image ?? ""}`, "text": `${text ?? ""}`});
+    setDoc("playerChar/Vi/interactive", {"image": `${image ?? ""}`, "text": `${text ?? ""}`, "at": Date.now()}); //Players ignore it after 5 minutes
     handleDone();
 }
 
@@ -1422,6 +1426,7 @@ function createQuestCard(quest)
     cardBody.appendChild(document.createElement("div"));
     cardBody.appendChild(desc);
     cardBody.appendChild(text);
+    richEditor(text); //Formatting toolbar (the quest text is still read from the textarea by its id)
     cardBody.appendChild(document.createElement("div"));
     cardBody.appendChild(createLabel("Status"));
     cardBody.appendChild(status);
@@ -2461,6 +2466,7 @@ function drawStatPreview(panel, p)
             row.appendChild(name);
             row.appendChild(remove);
             row.appendChild(text);
+            richEditor(text); //Formatting toolbar
             rows.appendChild(row);
         };
 
@@ -2472,9 +2478,11 @@ function drawStatPreview(panel, p)
     }
 
     // --- Lore ---
-    let loreBox = make("label", {className: "statField statWide"});
+    let loreBox = make("div", {className: "statField statWide"}); //A div, not a label: a label would pull clicks away from the formatting box
     loreBox.appendChild(make("span", {textContent: "Lore"}));
-    loreBox.appendChild(make("textarea", {className: "statLore", value: p.description ?? ""}));
+    let lore = make("textarea", {className: "statLore", value: p.description ?? ""});
+    loreBox.appendChild(lore);
+    richEditor(lore); //Formatting toolbar
     panel.appendChild(loreBox);
 
     if(p.source){panel.appendChild(make("p", {className: "statNote", textContent: `Source: ${p.source}`}));}

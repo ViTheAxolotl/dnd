@@ -2220,6 +2220,10 @@ body.embedded #siteList > #story
  *  Done sits at the bottom in the middle.                                               *
  * ===================================================================================== */
 #coverBackdrop, #spellBackdrop { display: none; }
+/* Closed popups are taken out of the page completely. Only hiding them (visibility) wasn't
+   enough on iPhones: with their inner parts set visible for the layout, Safari/Chrome/Brave
+   on iOS still painted the closed popup's dark full-screen background over the page. */
+#cover.invisible, #spellFrame.invisible { display: none !important; }
 #cover:not(.invisible) ~ #coverBackdrop,
 #spellFrame:not(.invisible) ~ #spellBackdrop
 {
@@ -2702,3 +2706,200 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 .sheetHostBar .rowButton { margin: 0; }
 #sheetHost #statSheet { border: 1px solid var(--brass-dim); border-radius: 8px; background: transparent; }
 #sheetHost .sheetZoom { margin-top: 8px; }
+
+/* Top bar on phones (menu collapsed): logo | menu button | name, the menu button in the exact
+   middle and the logo and name the same distance from their edges. The opened menu drops
+   below the row. */
+@media (max-width: 991.98px)
+{
+    nav.navbar > .container-fluid { display: flex; flex-wrap: wrap; align-items: center; }
+    nav.navbar > .container-fluid > .navbar-brand:first-child { flex: 1 1 0; margin: 0; padding: 0; }
+    nav.navbar > .container-fluid > .navbar-toggler { order: 2; flex: 0 0 auto; }
+    nav.navbar > .container-fluid > #navbarScrollingDropdown,
+    nav.navbar > .container-fluid > .navbar-brand.ms-lg-auto
+    {
+        order: 3;
+        flex: 1 1 0;
+        display: flex;
+        justify-content: flex-end;
+        min-width: 0 !important;
+        margin: 0;
+        padding: 0 !important;
+        border: 0;
+    }
+    nav.navbar > .container-fluid > #navbarScrollingDropdown button,
+    nav.navbar > .container-fluid > .navbar-brand.ms-lg-auto button { margin: 0; }
+    nav.navbar > .container-fluid > .navbar-collapse { order: 4; }
+    nav.navbar > .container-fluid > .dropdown-menu { order: 5; }
+}
+
+/* Long-press works as right-click on phones (see viMethods.js), so the phone's own
+   long-press menu / picture menu / text selection is turned off where it's used (not on
+   text boxes, so typing in them still works) */
+#gridMap, #gridMap *, .expertise, #initLabel
+{
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* ===================================================================================== *
+ *  Formatting text boxes (richText.js): a toolbar over a parchment box. The textarea     *
+ *  underneath is hidden but keeps the value.                                             *
+ * ===================================================================================== */
+textarea.rtSource { display: none !important; }
+.rtBox
+{
+    display: inline-flex;
+    flex-direction: column;
+    vertical-align: top;
+    max-width: 100%;
+    text-align: left;
+    border: 1px solid var(--brass-dim);
+    border-radius: 4px;
+    background: #f3e7c9;
+    box-shadow: inset 0 1px 3px rgba(60, 35, 10, .35);
+}
+.rtBox.focused { outline: 2px solid var(--brass); outline-offset: 1px; }
+.rtBar
+{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 4px;
+    background: #e6d5ad;
+    border-bottom: 1px solid rgba(125, 98, 48, .45);
+    border-radius: 4px 4px 0 0;
+}
+.rtBox .rtBar button.rtBtn
+{
+    width: 30px;
+    min-width: 30px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    box-shadow: none;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 16px;
+    line-height: 1;
+    transform: none;
+}
+.rtBox .rtBar button.rtBtn:hover { background: rgba(43, 29, 18, .1); border-color: rgba(125, 98, 48, .5); color: var(--ink); }
+.rtBox .rtBar button.rtBtn.on { background: rgba(43, 29, 18, .18); border-color: var(--brass-dim); }
+.rtBtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.rtBtn svg circle, .rtBtn svg text { fill: currentColor; stroke: none; font-family: Arial, sans-serif; font-weight: bold; }
+.rtGap { width: 1px; height: 18px; margin: 0 4px; background: rgba(125, 98, 48, .45); }
+.rtEdit
+{
+    flex: 1 1 auto;
+    min-height: 4em;
+    padding: 8px 10px;
+    overflow-y: auto;
+    resize: vertical;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-variant-numeric: lining-nums;
+    text-indent: 0;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    outline: none;
+    cursor: text;
+}
+.rtEdit:empty::before { content: attr(data-placeholder); color: rgba(43, 29, 18, .45); }
+.rtEdit div, .rtEdit p { margin: 0; text-indent: 0; }
+
+/* Formatted text, in the boxes and wherever it's shown */
+.rtEdit ul, .rtEdit ol, .richText ul, .richText ol { margin: 2px 0 2px 1.4em; padding: 0; text-align: left; }
+.rtEdit li, .richText li { margin: 1px 0; text-indent: 0; }
+.richText div, .richText p { margin: 0 0 4px; text-indent: 0; }
+
+/* Formatting boxes on DM Site screens fill their space */
+#statPastePreview.statForm .rtBox, #interactiveScreen .rtBox { display: flex; width: 100%; }
+#statPastePreview.statForm .statEntry .rtBox { grid-column: 1 / -1; }
+#statPastePreview.statForm .rtEdit, #interactiveScreen .rtEdit { min-height: 80px; max-height: 320px; }
+
+/* --- Mini doc: style list, colour palettes, table size grid, table tools ---------------- */
+.rtBox .rtBar select.rtStyle
+{
+    width: auto;
+    height: 28px;
+    margin: 0 2px;
+    padding: 0 4px;
+    background: #f3e7c9;
+    color: var(--ink);
+    border: 1px solid rgba(125, 98, 48, .5);
+    border-radius: 4px;
+    font-family: var(--font-body);
+    font-size: .9rem;
+}
+.rtBtn svg rect.swatch { fill: #2b1d12; stroke: none; }
+.rtBox .rtBar button.rtBtn.rtText { width: auto; min-width: 0; padding: 0 8px; font-family: var(--font-body); font-size: .85rem; white-space: nowrap; }
+.rtBox .rtBar button.rtBtn.rtDanger { color: #8b1e1e; }
+.rtTableBar { background: #ead9b3; border-radius: 0; }
+.rtTableBar[hidden] { display: none; }
+.rtMenuWrap { position: relative; display: inline-flex; }
+.rtMenu
+{
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 50;
+    padding: 6px;
+    background: #f3e7c9;
+    border: 1px solid var(--brass-dim);
+    border-radius: 6px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+}
+.rtMenu[hidden] { display: none; }
+.rtPalette { display: grid; grid-template-columns: repeat(5, 24px); gap: 5px; }
+.rtBox .rtMenu button.rtSwatch
+{
+    width: 24px; height: 24px; min-width: 0; margin: 0; padding: 0;
+    border: 1px solid rgba(43, 29, 18, .4); border-radius: 50%; box-shadow: none; transform: none;
+}
+.rtBox .rtMenu button.rtSwatch:hover { outline: 2px solid var(--brass); outline-offset: 1px; }
+.rtBox .rtMenu button.rtSwatch.rtNone { background: linear-gradient(135deg, #fff 45%, #c0392b 47%, #c0392b 53%, #fff 55%); }
+.rtGridLabel { margin: 0 0 5px; color: var(--ink); font-size: .85rem; text-align: center; }
+.rtGridCells { display: grid; grid-template-columns: repeat(6, 20px); gap: 3px; }
+.rtBox .rtMenu button.rtGridCell
+{
+    width: 20px; height: 20px; min-width: 0; margin: 0; padding: 0;
+    background: #fbf3df; border: 1px solid rgba(125, 98, 48, .55); border-radius: 2px; box-shadow: none; transform: none;
+}
+.rtBox .rtMenu button.rtGridCell.on { background: #c9a24a; border-color: #7d6230; }
+
+/* Headings, tables and divider lines, in the boxes and wherever the text is shown */
+.rtEdit h3, .richText h3 { font-size: 1.45em; margin: 8px 0 4px; color: inherit; text-indent: 0; }
+.rtEdit h4, .richText h4 { font-size: 1.25em; margin: 6px 0 3px; color: inherit; text-indent: 0; }
+.rtEdit h5, .richText h5 { font-size: 1.08em; margin: 5px 0 2px; color: inherit; font-weight: bold; text-indent: 0; }
+.rtEdit hr, .richText hr { border: 0; border-top: 1px solid rgba(125, 98, 48, .7); margin: 8px 0; opacity: 1; }
+.rtEdit table, .richText table { border-collapse: collapse; width: 100%; margin: 6px 0; table-layout: auto; }
+.rtEdit td, .rtEdit th, .richText td, .richText th
+{
+    border: 1px solid rgba(125, 98, 48, .65);
+    padding: 3px 6px;
+    min-width: 2.5em;
+    vertical-align: top;
+    text-indent: 0;
+    text-align: left;
+}
+.rtEdit th, .richText th { background: rgba(201, 162, 74, .25); font-weight: bold; }
+.rtEdit s, .richText s { text-decoration-thickness: 1px; }
+.rtEdit h3, .rtEdit h4, .rtEdit h5, .richText h3, .richText h4, .richText h5
+{
+    text-align: left;            /* the site centres headings; in text they start left (the align buttons still work) */
+    font-family: var(--font-title);
+    font-weight: 700;
+    letter-spacing: normal;
+    line-height: 1.25;
+    color: inherit;
+    text-decoration: none;
+}

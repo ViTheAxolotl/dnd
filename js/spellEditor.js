@@ -19,6 +19,7 @@
 
 import { showPopup } from './viMethods.js';
 import { parseSpellText, parseAbilityText } from './spellText.js';
+import { richEditor } from './richText.js';
 
 export const SPELL_SERVICE = "https://statblock.vitheaxolotl.workers.dev";
 
@@ -75,6 +76,7 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
     let doc = document;
     try{if(window.top.document.getElementById("seForm")){doc = window.top.document;}}catch(e){}
     let $ = (id) => doc.getElementById(id);
+    richEditor($("seDesc")); //Formatting toolbar on the description (the paste box stays plain: it's read line by line)
     let status = (text, isError) => {$("seStatus").textContent = text; $("seStatus").classList.toggle("error", !!isError);};
 
     let fill = (e, g) =>
