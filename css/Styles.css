@@ -3195,3 +3195,4 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 /* Character sheet: the name box, and the note when the DM is editing a player's sheet */
 .charNameBox { width: 90%; font-size: 1.25rem; font-weight: bold; text-align: center; }
 .sheetOwnerNote { margin: 0; padding: 8px 12px; background: #5e3a1f; color: #fff3d0; font-weight: bold; text-align: center; text-indent: 0; }
+.skillDmNote { display: block; color: #e5b86b; font-weight: bold; }

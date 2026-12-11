@@ -263,7 +263,10 @@ function init()
     onValue(dbRef("skillTree"), (snapshot) =>
     {
         let tree = snapshot.val();
-        let has = !!tree?.nodes && !tree.off?.[window.player];
+        //(The DM controlling a player's token sees that character's tree)
+        let token = window.wholeChar?.[window.player]?.["currentToken"];
+        let whose = window.player == "Vi" && token && window.wholeChar?.[token]?.["stats"] ? token : window.player;
+        let has = !!tree?.nodes && !tree.off?.[whose];
         document.querySelector('button[name="skills"]')?.classList.toggle("noSkillTreeTab", !has);
         window.skillMeter = has && tree.meter?.name && tree.meter?.stat ? tree.meter : null;
         showMeter();

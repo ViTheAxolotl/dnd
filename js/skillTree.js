@@ -10,12 +10,14 @@
  *   • keeps the sheet and Favorites matching the unlocked skills: bonuses are added to (or
  *     taken off) the sheet, and abilities linked to a skill go into Favorites
  *   • each unlocked skill's text can be copied into a box on the sheet
+ * When the DM controls a player character's token, this shows that character's tree, and the
+ * DM can unlock or lock any skill for them (no point or path rules) and reset it.
  */
 
 "use strict";
-import { onValue, ref, update } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
+import { onValue, ref, update, get } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { auth, database, setDoc, dbRef, dbPath, character } from '../js/viMethods.js';
+import { auth, database, setDoc, dbRef, dbPath, character, login, DM_LOGIN } from '../js/viMethods.js';
 import { richHtml, richToPlain } from './richText.js';
 import * as core from './skillTreeCore.js';
 
@@ -25,6 +27,7 @@ let me = null;            //playerChar/<player>
 let actions = null;       //Every known ability, {tag: {name: ability}}
 let loaded = {tree: false, me: false};
 let syncing = false;
+let dmControl = false;    //The DM looking at (and editing) a player's tree through their token
 
 const host = () => document.getElementById("treeHost");
 const hub = (() => {try{return window.top.parent;}catch(e){return null;}})(); //The dashboard
@@ -40,7 +43,7 @@ async function loadActions()
     sync();
 }
 
-onAuthStateChanged(auth, (user) =>
+onAuthStateChanged(auth, async (user) =>
 {
     if(!user)
     {
@@ -51,6 +54,17 @@ onAuthStateChanged(auth, (user) =>
 
     player = character; //This login's character in the live campaign
     if(!player){showMessage("You don't have a character in this campaign yet."); return;}
+
+    //The DM controlling a player character's token sees and edits that character's tree
+    if(login == DM_LOGIN)
+    {
+        let token = (await get(dbRef(`playerChar/${DM_LOGIN}/currentToken`))).val();
+        if(token && token != DM_LOGIN && (await get(dbRef(`playerChar/${token}/stats`))).exists())
+        {
+            player = token;
+            dmControl = true;
+        }
+    }
 
     onValue(dbRef("skillTree"), (snapshot) => {tree = snapshot.val(); loaded.tree = true; render(); sync();});
     onValue(dbRef(`playerChar/${player}`), (snapshot) => {me = snapshot.val() ?? {}; loaded.me = true; render(); sync();});
@@ -87,7 +101,7 @@ function render()
     core.drawTree(host(), tree, {character: player, unlocked, available, onNode: openSkill});
     setTreeZoom();
 
-    document.getElementById("pointsLine").innerHTML = `Skill points: <b>${Math.max(0, points.left)}</b> left <span class="dim">(${points.spent} of ${points.total} used)</span>` + (points.left < 0 ? ` <span class="skillOver">${-points.left} over: ask your DM</span>` : "");
+    document.getElementById("pointsLine").innerHTML = (dmControl ? `<span class="skillDmNote">${escapeHtml(me?.charName || player)}'s tree (you control their token): you can unlock or lock any skill.</span> ` : "") + `Skill points: <b>${Math.max(0, points.left)}</b> left <span class="dim">(${points.spent} of ${points.total} used)</span>` + (points.left < 0 ? ` <span class="skillOver">${-points.left} over${dmControl ? "" : ": ask your DM"}</span>` : "");
     drawSummary(unlocked);
 }
 
@@ -181,7 +195,17 @@ function openSkill(id)
     if(lines.length && !blank){extras.insertAdjacentHTML("beforeend", `<p class="skillEffects">${lines.map(escapeHtml).join(" · ")}</p>`);}
     if(links.length && !blank){extras.insertAdjacentHTML("beforeend", `<p class="skillLinks">Adds to Favorites: ${links.map(escapeHtml).join(", ")}</p>`);}
 
-    if(node.start){extras.insertAdjacentHTML("beforeend", `<p class="skillState">Your starting skill: free.</p>`); document.getElementById("hideCovers").innerHTML = "Done";}
+    if(node.start){extras.insertAdjacentHTML("beforeend", `<p class="skillState">${dmControl ? "Their" : "Your"} starting skill: free.</p>`); document.getElementById("hideCovers").innerHTML = "Done";}
+    else if(dmControl) //The DM: unlock or lock anything for them
+    {
+        let has = unlocked.has(id);
+        let problem = has ? "" : core.unlockProblem(tree, id, player, unlocked, points);
+        extras.insertAdjacentHTML("beforeend", `<p class="skillState">${has ? "Unlocked" : "Locked"} for ${escapeHtml(me?.charName || player)}.${problem ? ` <span class="dim">(For them: ${escapeHtml(problem)})</span>` : ""}</p>`);
+        let unlock = document.getElementById("unlock");
+        unlock.classList.remove("invisible");
+        unlock.innerHTML = has ? "Lock" : "Unlock for them";
+        unlock.onclick = () => {setDoc(`playerChar/${player}/skillTree/${id}`, has ? null : "active"); closePopup();};
+    }
     else if(unlocked.has(id)){extras.insertAdjacentHTML("beforeend", `<p class="skillState">Unlocked.</p>`); document.getElementById("hideCovers").innerHTML = "Done";}
     else
     {
@@ -237,7 +261,7 @@ function addToSheetRow(node)
 function askReset()
 {
     let {points} = state();
-    popup("Reset your skill tree?", `<p>All ${points.spent} point${points.spent == 1 ? "" : "s"} come back to spend again. Bonuses from the tree come off your sheet, and abilities it added leave your Favorites.</p>`);
+    popup(dmControl ? `Reset ${escapeHtml(me?.charName || player)}'s skill tree?` : "Reset your skill tree?", `<p>All ${points.spent} point${points.spent == 1 ? "" : "s"} come back to spend again. Bonuses from the tree come off your sheet, and abilities it added leave your Favorites.</p>`);
     let unlock = document.getElementById("unlock");
     unlock.classList.remove("invisible");
     unlock.innerHTML = "Reset";
