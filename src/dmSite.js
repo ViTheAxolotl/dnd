@@ -26,6 +26,7 @@ import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
+import { openSkillTreeManager } from './skillTreeManage.js';
 import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -2760,6 +2761,7 @@ function drawCampaigns()
     campaignCol.appendChild(live);
     campaignCol.appendChild(create);
     campaignCol.appendChild(players);
+    campaignCol.appendChild(skillTreeSection());
     columns.appendChild(loginCol);
     columns.appendChild(campaignCol);
 
@@ -2767,6 +2769,36 @@ function drawCampaigns()
     div.appendChild(screen);
     screen.querySelectorAll(".campaignStatus").forEach((p, i) => {if(keepStatus[i]){p.innerHTML = keepStatus[i][0]; p.classList.toggle("error", keepStatus[i][1]);}});
     screen.appendChild(addActions());
+}
+
+/**
+ * Campaigns screen: the live campaign's skill tree, and the button to the Manage Skill Tree
+ * screen (templates, the tree editor, characters' points).
+ */
+function skillTreeSection()
+{
+    let section = campaignSection(`Skill tree in ${campaignName(campaign)}`);
+    let note = document.createElement("p");
+    note.classList = "campaignNote";
+    note.textContent = "Checking…";
+    get(ref(database, `campaigns/${campaign}/skillTree/name`)).then((snap) =>
+    {
+        note.innerHTML = snap.val() ? `Uses its own copy of <b>${snap.val()}</b>.` : "No skill tree yet: players don't see the Skill Tree tab.";
+    }).catch(() => {note.textContent = "";});
+    let line = document.createElement("div");
+    line.classList = "campaignLine";
+    line.appendChild(makeRowButton("Manage Skill Tree", openSkillTrees));
+    section.appendChild(note);
+    section.appendChild(line);
+    return section;
+}
+
+/** Swaps the Campaigns screen for the Manage Skill Tree screen. Done reloads the DM Site. */
+function openSkillTrees()
+{
+    document.getElementById("campaignScreen")?.remove();
+    for(let row of document.querySelectorAll(".actionRow")){row.remove();}
+    openSkillTreeManager(div, {campaigns: campaignListData, liveCampaign: campaign, onDone: () => window.location.reload()});
 }
 
 /** True when this login can't sign in (disabled or deleted from the site). */

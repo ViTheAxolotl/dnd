@@ -3090,3 +3090,98 @@ ul.rtChecklist > li.rtDone::before
 }
 ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-color: rgba(43, 29, 18, .55); color: rgba(43, 29, 18, .7); }
 .rtEdit ul.rtChecklist > li::before { cursor: pointer; }
+
+/* ===================================================================================== *
+ *  SKILL TREE (drawn by skillTreeCore.js: the players' tab and the DM's Manage screen)  *
+ * ===================================================================================== */
+.skillTreeSvg { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: var(--radius); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.stLink { stroke: #1c1220; stroke-width: 9; stroke-linecap: round; }
+.stLink.lit { stroke: #d9b44a; }
+.stNode { cursor: pointer; outline: none; }
+.stFill { fill: #9a978f; }
+.stRing { fill: none; stroke: #1c1220; stroke-width: 7; }
+.stShade { fill: rgba(12, 9, 7, .62); }
+.stNode.unlocked .stRing { stroke: #e2bd4f; stroke-width: 9; }
+.stNode.available .stRing { stroke: #f4ead0; stroke-width: 7; stroke-dasharray: 14 8; }
+.stNode.available .stShade { fill: rgba(12, 9, 7, .35); }
+.stNode.blank { opacity: .6; }
+.stNode:hover .stRing, .stNode:focus-visible .stRing { stroke-width: 11; }
+.stNode.selected .stRing { stroke: #5ec8f2; stroke-width: 10; stroke-dasharray: none; }
+.stNode.linkFrom .stRing { stroke: #7be07b; stroke-width: 10; }
+.stBadge { fill: #f4d35e; font-size: 30px; font-weight: bold; font-family: Arial, sans-serif; paint-order: stroke; stroke: #1c1220; stroke-width: 4px; }
+#treeHost { min-height: 120px; }
+
+.skillTreeBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px !important; }
+.skillTreeBar[hidden] { display: none !important; }
+.skillTreeBar .dim { color: var(--parchment-dim); }
+.skillTreeBarButtons { display: flex; gap: 8px; }
+.skillTreeBarButtons .gridButton { width: auto; margin: 0; padding: 4px 14px; }
+.skillOver { color: #e58a6b; font-weight: bold; }
+.skillPopupText { max-height: 45vh; overflow-y: auto; text-align: left; }
+.skillPopupExtras { width: min(560px, 100%); text-align: left; }
+.skillPopupExtras p { margin: 6px 0; text-indent: 0; }
+.skillEffects { font-weight: bold; color: #e2bd4f; }
+.skillState.locked { color: #e58a6b; }
+.skillAddRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.skillAddRow select { width: auto; max-width: 100%; }
+.skillAddRow .gridButton { width: auto; margin: 0; padding: 4px 12px; }
+.skillAddNote { font-style: italic; }
+
+/* Sheet: numbers raised by the skill tree */
+.skillBoosted { color: #1f5f8b !important; font-weight: bold; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.skillPopupButtons .gridButton.invisible { display: none; }
+
+/* --- DM Site: Manage Skill Tree (src/skillTreeManage.js) ----------------------------- */
+.stManager { text-align: left; }
+.stHead h4 { margin-bottom: 6px; }
+.stEditLine select { width: auto; max-width: 100%; }
+.stDirty { margin-left: 10px; color: #e5b86b; font-weight: bold; }
+.stTemplateTools .campaignLine { flex-wrap: wrap; gap: 6px; }
+.stTemplateTools select { width: auto; }
+.stColumns { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; align-items: start; }
+@media (max-width: 900px) { .stColumns { grid-template-columns: 1fr; } }
+.stToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stToolbar .rowButton { width: auto; margin: 0; }
+.stToolbar .rowButton.on, .stToggle .rowButton.on { background: linear-gradient(180deg, #6b5a2e, #4d3f1f); border-color: var(--brass, #c9a24a); color: #fff3d0; }
+.stGap { flex: 1; }
+.stDanger { color: #f0a08a !important; }
+.stHint { margin: 6px 0; }
+.stCanvas { overflow: auto; max-height: 70vh; border-radius: var(--radius); background: #2b2622; }
+.stCanvasCard.isFull .stCanvas { max-height: calc(100vh - 120px); }
+.stCanvas .stNode { touch-action: none; }
+.stPanel { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+.stToggle { display: flex; gap: 6px; margin-bottom: 8px; }
+.stToggle .rowButton { flex: 1; margin: 0; }
+.stField { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; margin: 4px 0; }
+.stField input:not([type=range]):not([type=color]), .stField select { flex: 1; min-width: 120px; width: auto; }
+.stField small { flex-basis: 100%; color: var(--parchment-dim); }
+.stLabel { margin: 10px 0 4px; font-weight: bold; color: var(--brass, #c9a24a); }
+.stPanel .rtBox { display: flex; width: 100%; }
+.stEffectGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.stEffectGrid label { display: flex; flex-direction: column; font-size: .85rem; margin: 0; }
+.stEffectGrid input { width: 100%; }
+.stAbilityList { margin: 0 0 6px; padding-left: 1.2em; }
+.stAbilityList li { margin: 2px 0; }
+.stAbilityList .rowButton { width: auto; padding: 0 8px; margin-left: 4px; }
+.stAbilities .campaignLine { flex-wrap: wrap; gap: 6px; }
+.stAbilities .campaignLine select, .stAbilities .campaignLine input { width: auto; flex: 1; min-width: 110px; }
+.stAbilities > .rowButton { width: auto; margin: 4px 0; }
+.stCheck { display: block; margin: 6px 0; font-weight: normal; }
+.stIconRow { display: flex; gap: 8px; align-items: flex-start; }
+.stIconPreview { flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden; background: #9a978f; border: 3px solid #1c1220; display: flex; align-items: center; justify-content: center; color: #1c1220; font-size: .8rem; }
+.stIconPreview img { width: 100%; height: 100%; object-fit: cover; }
+.stIconPick { display: flex; flex-wrap: wrap; gap: 4px; }
+.stIconChoice { width: 36px !important; height: 36px; min-width: 0; padding: 0 !important; margin: 0 !important; border-radius: 50% !important; overflow: hidden; background: #9a978f !important; border: 2px solid #1c1220 !important; color: #1c1220 !important; }
+.stIconChoice img { width: 100%; height: 100%; }
+.stUpload { display: inline-block; width: auto; margin: 6px 0; cursor: pointer; }
+.stSettings summary { cursor: pointer; list-style: revert; }
+.stSettings summary h4 { display: inline; }
+.stChars table { width: 100%; }
+.stChars td .rowButton { width: auto; margin: 0 2px; padding: 0 8px; }
+.stExtra { display: inline-block; min-width: 1.6em; text-align: center; font-weight: bold; }
+.stOver { color: #e58a6b; }
+.stManager .campaignSection { text-align: left; }
+.stManager .campaignLine { justify-content: flex-start; }
+.stChars td .rowButton, .stToolbar .rowButton { min-width: 0; }
+.stChars td:nth-child(4) { white-space: nowrap; }
+.stToolbar .fullBtn { width: 44px; height: 34px; }

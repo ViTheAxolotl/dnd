@@ -257,7 +257,7 @@ function init()
             {
                 if(stat.id == "spellBonus"){let bonus = statFormat(parseInt(parent.wholeChar[parent.player]["stats"][parent.wholeChar[parent.player]["stats"]["spellAbility"]]) + parseInt(parent.wholeChar[parent.player]["stats"]["proficiency"])); stat.innerHTML = bonus; setDoc(`playerChar/${parent.player}/stats/spellBonus`, bonus);}
                 else if(stat.id == "spellDC"){let dc = statFormat(parseInt(parent.wholeChar[parent.player]["stats"][parent.wholeChar[parent.player]["stats"]["spellAbility"]]) + parseInt(parent.wholeChar[parent.player]["stats"]["proficiency"]) + 8); stat.innerHTML = dc; setDoc(`playerChar/${parent.player}/stats/spellDC`, dc);}
-                else if(stat.id == "proficiency"){let prof = statFormat(Math.ceil(parseInt(parent.wholeChar[parent.player]["stats"]["lv"])/4)+1); setDoc(`playerChar/${parent.player}/stats/proficiency`, prof); stat.innerHTML = prof;}
+                else if(stat.id == "proficiency"){let prof = statFormat(Math.ceil(parseInt(parent.wholeChar[parent.player]["stats"]["lv"])/4)+1 + (parseInt(parent.wholeChar[parent.player]["skillBonus"]?.["proficiency"]) || 0)); setDoc(`playerChar/${parent.player}/stats/proficiency`, prof); stat.innerHTML = prof;} //(+ any proficiency from the skill tree)
                 else if(stat.id == "name"){stat.innerHTML = parent.player;}
                 else if(stat.id == "totalHitDice"){for(let i = 0; i < stat.length; i++){stat[i].innerHTML = `${parent.wholeChar[parent.player]["stats"]["lv"]}${stat[i].value}`; stat.value = parent.wholeChar[parent.player]["stats"][stat.id];}}
                 else if(stat.id == "currentHitDice"){let max = parent.wholeChar[parent.player]["stats"]["totalHitDice"]; stat.innerHTML = ""; for(let i = parseInt(parent.wholeChar[parent.player]["stats"]["lv"]); i >= 0; i--){let option = document.createElement("option"); option.innerHTML = `${i}${max}`; option.value = `${i}`; stat.appendChild(option);} stat.value = parent.wholeChar[parent.player]["stats"][stat.id];}
@@ -305,6 +305,25 @@ function init()
     document.getElementById('add-hd').onclick = addNewHD;
     document.getElementById('remove-hd').onclick = removeRecentHD;
     loadMulticlassHitDice();
+    markSkillBonuses();
+}
+
+/**
+ * Numbers the skill tree has raised (playerChar/<Player>/skillBonus) show in another colour;
+ * hovering says by how much. The tree adds and takes these away itself.
+ */
+function markSkillBonuses()
+{
+    let bonus = parent.wholeChar?.[parent.player]?.["skillBonus"] ?? {};
+    for(let id of ["Strength-ext", "Dexterity-ext", "Constitution-ext", "Intelligence-ext", "Wisdom-ext", "Charisma-ext", "AC", "maxHp", "Speed", "Initiative", "proficiency"])
+    {
+        let box = document.getElementById(id);
+        if(!box){continue;}
+        let n = parseInt(bonus[id]) || 0;
+        if(box.dataset.plainTitle === undefined){box.dataset.plainTitle = box.title ?? "";}
+        box.classList.toggle("skillBoosted", n != 0);
+        box.title = n ? `${n > 0 ? "+" : ""}${n} from the skill tree` : box.dataset.plainTitle;
+    }
 }
 
 /**

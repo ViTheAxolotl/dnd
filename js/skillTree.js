@@ -1,234 +1,264 @@
 /**
- * skillTree.js — the Skill Tree tab (skillTree.html, shown in an iframe).
+ * skillTree.js — the Skill Tree tab (skillTree.html, shown in an iframe on the dashboard).
  *
- * The tree is one big picture with an HTML <map>: every circle on it is an <area>
- * whose title is the skill's id (e.g. "Strength1", "all2", "start1", or a special
- * infusion like "ferret3"). On load, every circle gets a dark "hide.png" cover.
- * Unlocked skills (saved at playerChar/<Player>/skillTree/<id> = "active") have their
- * cover made see-through.
- *
- * Below the tree it totals the bonuses: +1 to an ability score per ability circle
- * ("all" gives +1 to all six), plus the special infusions, whose names, descriptions
- * and infusion % come from src/skillTree.json. The total infusion % is saved to
- * the character's stats as InfusedRate.
+ * The tree comes from the campaign (campaigns/<id>/skillTree, made on the DM Site's Manage
+ * Skill Tree screen; see skillTreeCore.js for what's in it). This page:
+ *   • draws it: unlocked skills bright, ones you can unlock next with a light ring, the rest dark
+ *   • points: one per level plus any extra the DM gave; the start skill is free
+ *   • a skill can be unlocked once a skill joined to it by a line is unlocked
+ *   • Reset gives every point back
+ *   • keeps the sheet and Favorites matching the unlocked skills: bonuses are added to (or
+ *     taken off) the sheet, and abilities linked to a skill go into Favorites
+ *   • each unlocked skill's text can be copied into a box on the sheet
  */
 
 "use strict";
-import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, reload, dbRef, character } from '../js/viMethods.js';
+import { onValue, ref, update } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
+import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
+import { auth, database, setDoc, dbRef, dbPath, character } from '../js/viMethods.js';
+import { richHtml, richToPlain } from './richText.js';
+import * as core from './skillTreeCore.js';
 
-let player;
-let wholeSkills;
-let skills;
-let skillDesc;
-let infused = {};
-let infusedRate = 0;
+let player = null;
+let tree = null;          //The campaign's tree (null = none)
+let me = null;            //playerChar/<player>
+let actions = null;       //Every known ability, {tag: {name: ability}}
+let loaded = {tree: false, me: false};
+let syncing = false;
 
-/**
- * A circle's id is the skill name plus a one-digit number ("Strength1"); this drops the number.
- */
-function getSkillName(skill)
+const host = () => document.getElementById("treeHost");
+const hub = (() => {try{return window.top.parent;}catch(e){return null;}})(); //The dashboard
+
+/** Every ability the site knows: the file, plus any the dashboard has added since. */
+async function loadActions()
 {
-    return skill.slice(0, skill.length - 1);
+    let list = {};
+    try{list = await (await fetch("src/actions.json")).json();}catch(e){}
+    let more = hub?.wholeActions ?? {};
+    for(let [tag, entries] of Object.entries(more)){list[tag] = {...(list[tag] ?? {}), ...(entries ?? {})};}
+    actions = list;
+    sync();
 }
 
-// HTML image-map coordinates are fixed pixels for the original 1920px-wide picture.
-// This keeps the clickable circles lined up when the picture is shown at another size,
-// by rescaling every <area>'s coords whenever the window resizes.
-class ResponsiveImageMap {
-    constructor(map, img, width) {
-        this.img = img;
-        this.originalWidth = width;
-        this.areas = [];
-
-        for (const area of map.getElementsByTagName('area')) {
-            this.areas.push({
-                element: area,
-                originalCoords: area.coords.split(',')
-            });
-        }
-
-        window.addEventListener('resize', e => this.resize(e));
-        this.resize();
-        summonDarkness(map, img)
+onAuthStateChanged(auth, (user) =>
+{
+    if(!user)
+    {
+        alert("You need to login before using this resource. Click Ok and be redirected");
+        window.location.href = "loginPage.html?skillTree.html";
+        return;
     }
 
-    resize() 
+    player = character; //This login's character in the live campaign
+    if(!player){showMessage("You don't have a character in this campaign yet."); return;}
+
+    onValue(dbRef("skillTree"), (snapshot) => {tree = snapshot.val(); loaded.tree = true; render(); sync();});
+    onValue(dbRef(`playerChar/${player}`), (snapshot) => {me = snapshot.val() ?? {}; loaded.me = true; render(); sync();});
+});
+
+function showMessage(text)
+{
+    host().innerHTML = `<p class="noSkillTree">${text}</p>`;
+    document.getElementById("treeBar").hidden = true;
+}
+
+/** True when this character has a tree to show. */
+function hasTree()
+{
+    return !!tree?.nodes && !tree.off?.[player];
+}
+
+/** The skills unlocked, points, and which skills could be unlocked now. */
+function state()
+{
+    let unlocked = core.unlockedSet(tree, me?.skillTree);
+    let points = core.pointInfo(tree, unlocked, me?.stats?.lv, me?.skillPoints);
+    let available = new Set(Object.keys(tree.nodes).filter((id) => core.unlockProblem(tree, id, player, unlocked, points) == ""));
+    return {unlocked, points, available};
+}
+
+function render()
+{
+    if(!loaded.tree || !loaded.me){return;}
+    if(!hasTree()){showMessage(`${escapeHtml(player)} doesn't have a skill tree in this campaign.`); return;}
+    document.getElementById("treeBar").hidden = false;
+
+    let {unlocked, points, available} = state();
+    core.drawTree(host(), tree, {character: player, unlocked, available, onNode: openSkill});
+    setTreeZoom();
+
+    document.getElementById("pointsLine").innerHTML = `Skill points: <b>${Math.max(0, points.left)}</b> left <span class="dim">(${points.spent} of ${points.total} used)</span>` + (points.left < 0 ? ` <span class="skillOver">${-points.left} over: ask your DM</span>` : "");
+    drawSummary(unlocked);
+}
+
+/** "Currently Active": the bonuses, then each unlocked skill's text, then the meter. */
+function drawSummary(unlocked)
+{
+    let {fields, skills} = core.bonusTotals(tree, player, unlocked);
+    let stats = [];
+    for(let ability of core.ABILITIES){if(fields[`${ability}-ext`]){stats.push(`<li>${ability}: +${fields[`${ability}-ext`]}</li>`);}}
+    for(let [stat, label] of core.STAT_EFFECTS){if(fields[stat]){stats.push(`<li>${label}: ${fields[stat] > 0 ? "+" : ""}${fields[stat]}</li>`);}}
+    document.getElementById("skillDisplay").innerHTML = stats.length ? `<p>Added to your sheet:</p><ul>${stats.join("")}</ul>` : "<p>No bonuses yet.</p>";
+
+    //Skills worth reading about: not the start, not path-only steps, and not ones that are only numbers (those are listed above)
+    let worthListing = (s) => !s.start && !s.step && String(s.desc ?? "").trim() && (s.unique || Object.keys(s.abilities ?? {}).length || !core.effectLines(tree, s.effects).length);
+    let text = skills.filter(worthListing).map((s) => `<li><b>${escapeHtml(s.name)}</b>: <span class="richText">${richHtml(s.desc)}</span></li>`);
+    let meter = tree.meter?.name && tree.meter?.stat ? `<h3>${escapeHtml(tree.meter.name)}: ${fields[tree.meter.stat] ?? 0}%</h3>` : "";
+    document.getElementById("beast").innerHTML = (text.length ? `<p>Abilities</p><ul>${text.join("")}</ul>` : "") + meter;
+}
+
+function escapeHtml(text)
+{
+    return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/**
+ * Makes the sheet and Favorites match the unlocked skills (see planSync in skillTreeCore.js).
+ * Everything is written in one go, so the next update already includes all of it (no
+ * half-written state that could be counted twice).
+ */
+async function sync()
+{
+    if(syncing || !loaded.tree || !loaded.me || !actions || !player){return;}
+    if(!tree?.nodes){return;} //No tree in this campaign (or not set up yet): leave the sheet alone
+    let writes = core.planSync(tree.off?.[player] ? {nodes: {}} : tree, player, me, actions); //Switched off for this character: its bonuses come back off
+    if(!writes.length){return;}
+
+    let changes = {};
+    for(let write of writes)
     {
-        const ratio = this.img.offsetWidth / this.originalWidth;
+        if(write.token && !me?.token){continue;} //No token to update
+        changes[dbPath(write.path)] = write.value;
+        let stat = write.path.match(/\/stats\/(AC|maxHp)$/)?.[1];
+        if(stat && hub?.wholeDB?.[player]){changes[dbPath(`currentMap/${player}/${stat}`)] = write.value;} //Their token on the map
+    }
 
-        for (const area of this.areas) 
+    syncing = true;
+    try
+    {
+        await update(ref(database), changes);
+        //The Sheet tab only reads the character when it opens: reload it to show the new numbers
+        if(writes.some((w) => w.path.includes("/stats/") || w.path.endsWith("/skillBonus")))
         {
-            const newCoords = [];
-
-            for (const originalCoord of area.originalCoords) 
-            {
-                newCoords.push(Math.round(originalCoord * ratio));
-            }
-
-            area.element.coords = newCoords.join(',');
+            try{let sheet = hub?.document?.getElementById("statSheet"); if(sheet?.contentWindow && sheet.getAttribute("src")){sheet.contentWindow.location.reload();}}catch(e){}
         }
+    }
+    catch(error){console.error("Couldn't update the sheet from the skill tree:", error);}
+    finally{syncing = false;}
+}
 
-        placeCovers(this.img);
-        return true;
+/* ------------------------------------------------------------------------------------ *
+ *  The popup                                                                           *
+ * ------------------------------------------------------------------------------------ */
+
+function popup(title, html)
+{
+    document.getElementById("cover").classList.remove("invisible");
+    document.getElementById("viewTitles").innerHTML = title;
+    document.getElementById("showInstruction").innerHTML = html;
+    document.getElementById("skillExtras").innerHTML = "";
+    document.getElementById("unlock").classList.add("invisible");
+    document.getElementById("hideCovers").innerHTML = "Cancel";
+}
+
+function closePopup()
+{
+    document.getElementById("cover").classList.add("invisible");
+}
+
+/** A skill was clicked: what it does, and Unlock or Add to sheet. */
+function openSkill(id)
+{
+    let node = core.resolveNode(tree, id, player);
+    if(!node){return;}
+    let {unlocked, points} = state();
+    let blank = core.isBlank(node);
+
+    popup(escapeHtml(blank ? (node.label || "Skill") : node.name || "Skill"), blank ? "<p>Your DM hasn't written this skill for you yet.</p>" : (richHtml(node.desc) || "<p>No description.</p>"));
+    let extras = document.getElementById("skillExtras");
+    let lines = core.effectLines(tree, node.effects);
+    let links = Object.values(node.abilities ?? {}).map((a) => a.own ? node.name : a.name).filter(Boolean);
+    if(lines.length && !blank){extras.insertAdjacentHTML("beforeend", `<p class="skillEffects">${lines.map(escapeHtml).join(" · ")}</p>`);}
+    if(links.length && !blank){extras.insertAdjacentHTML("beforeend", `<p class="skillLinks">Adds to Favorites: ${links.map(escapeHtml).join(", ")}</p>`);}
+
+    if(node.start){extras.insertAdjacentHTML("beforeend", `<p class="skillState">Your starting skill: free.</p>`); document.getElementById("hideCovers").innerHTML = "Done";}
+    else if(unlocked.has(id)){extras.insertAdjacentHTML("beforeend", `<p class="skillState">Unlocked.</p>`); document.getElementById("hideCovers").innerHTML = "Done";}
+    else
+    {
+        let problem = core.unlockProblem(tree, id, player, unlocked, points);
+        if(problem){extras.insertAdjacentHTML("beforeend", `<p class="skillState locked">${escapeHtml(problem)}</p>`);}
+        else
+        {
+            let unlock = document.getElementById("unlock");
+            unlock.classList.remove("invisible");
+            unlock.innerHTML = `Unlock (${points.left - 1} point${points.left - 1 == 1 ? "" : "s"} left after)`;
+            unlock.onclick = () => {setDoc(`playerChar/${player}/skillTree/${id}`, "active"); closePopup();};
+        }
+    }
+
+    if(unlocked.has(id) && !blank && String(node.desc ?? "").trim()){extras.appendChild(addToSheetRow(node));}
+}
+
+/** "Add to sheet": copies the skill's name and text into one of the sheet's big boxes. */
+function addToSheetRow(node)
+{
+    let row = document.createElement("div");
+    row.className = "skillAddRow";
+    let select = document.createElement("select");
+    for(let [id, label] of core.SHEET_BOXES){let o = document.createElement("option"); o.value = id; o.textContent = label; select.appendChild(o);}
+    select.value = "feats";
+    let button = document.createElement("button");
+    button.className = "gridButton";
+    button.type = "button";
+    button.textContent = "Add to sheet";
+    let note = document.createElement("span");
+    note.className = "skillAddNote";
+
+    button.onclick = async () =>
+    {
+        let box = select.value;
+        let label = core.SHEET_BOXES.find((b) => b[0] == box)[1];
+        let current = String(me?.stats?.[box] ?? "");
+        if(richToPlain(current).toLowerCase().includes(String(node.name).toLowerCase()))
+        {
+            note.textContent = `It's already in ${label}.`;
+            return;
+        }
+        let added = `<div><b>${escapeHtml(node.name)}</b></div>${richHtml(node.desc)}`;
+        await setDoc(`playerChar/${player}/stats/${box}`, current.trim() ? `${richHtml(current)}<div><br></div>${added}` : added);
+        note.textContent = `Added to ${label}.`;
+    };
+
+    row.append("Copy into ", select, button, note);
+    return row;
+}
+
+/** Reset: every skill but the start one is locked again, so every point comes back. */
+function askReset()
+{
+    let {points} = state();
+    popup("Reset your skill tree?", `<p>All ${points.spent} point${points.spent == 1 ? "" : "s"} come back to spend again. Bonuses from the tree come off your sheet, and abilities it added leave your Favorites.</p>`);
+    let unlock = document.getElementById("unlock");
+    unlock.classList.remove("invisible");
+    unlock.innerHTML = "Reset";
+    unlock.onclick = () =>
+    {
+        let keep = {};
+        for(let id of core.startIds(tree)){keep[id] = "active";}
+        if(!Object.keys(keep).length){keep.start1 = "active";} //(Firebase drops an empty list)
+        setDoc(`playerChar/${player}/skillTree`, keep);
+        closePopup();
     };
 }
 
-
-
-// The special-skill descriptions (src/skillTree.json), keyed by character. Loaded once;
-// everything that reads skillDesc waits for this first.
-const skillDescReady = fetch('src/skillTree.json').then(res => res.json()).then((json) => {skillDesc = json;}).catch((error) => {console.error("Couldn't load the skill trees:", error); skillDesc = {};});
-
-/** Replaces the tree with a note when this character has no skill tree. */
-function showNoSkillTree()
+function showHelp()
 {
-    let map = document.getElementById("map");
-    if(map.dataset.noTree){return;}
-    map.dataset.noTree = "1";
-    map.innerHTML = `<h4 class="noSkillTree">${toTitleCase(player ?? "This character")} doesn't have a skill tree in this campaign.</h4>`;
-}
-
-// Once logged in, listen to this player's unlocked skills and recalculate every bonus
-// from scratch each time they change. A brand-new player starts with "start1" unlocked.
-onAuthStateChanged(auth, (user) => 
-{
-    if (!user) 
-    {
-        alert("You need to login before using this resource. Click Ok and be redirected");
-        window.location.href = "loginPage.html?skillTree.html"; 
-    } 
-
-    else
-    {
-        player = character; //This login's character in the live campaign
-        
-        let skillRef = dbRef(`playerChar/${player}/skillTree`);
-        onValue(skillRef, async (snapshot) => 
-        {
-            await skillDescReady; //The skill descriptions must be loaded first
-
-            //Only some characters have a skill tree (e.g. none in Drunk): show a note, change nothing
-            if(!skillDesc?.[player])
-            {
-                showNoSkillTree();
-                return;
-            }
-
-            const data = snapshot.val();
-            wholeSkills = data;
-            skills = {"Strength" : 0, "Dexterity" : 0, "Constitution" : 0, "Intelligence" : 0, "Wisdom" : 0, "Charisma" : 0};
-
-            if(data == null)
-            {
-                setDoc(`playerChar/${player}/skillTree/start1`, "active");
-            }
-
-            else
-            {
-                for(let key of Object.keys(wholeSkills))
-                {
-                    let skill = getSkillName(key);
-                    document.getElementById(key).style.opacity = "0";
-                    
-                    if(Object.keys(skills).includes(`${skill}`))
-                    {
-                        changeSkill(1, skill);
-                    }
-
-                    else
-                    {
-                        switch(skill)
-                        {
-                            case "all":
-                                for(let skill of Object.keys(skills))
-                                {
-                                    changeSkill(1, skill);
-                                }
-                                break;
-
-                            case "start":
-                                break;
-
-                            case "empty":
-                                infused[skill] = "This needs unlocked before you can progress further.";
-                                break;
-
-                            default:
-                                infused[skillDesc[player][key]["name"]] = skillDesc[player][key]["desc"];
-                                infusedRate += skillDesc[player][key]["infusionRate"];
-                                if(skillDesc[player][key]["name"] == "Longer Ferret Mode"){changeSkill(1, "Dexterity");}
-                                break;
-                        }
-                    }
-                }
-                setDoc(`playerChar/${player}/stats/InfusedRate`, `${infusedRate}`);
-            }
-
-            updateDisplay();
-        });
-    }
-});
-
-/**
- * Sets up the clickable image map, the popup's Cancel/Unlock buttons, and loads the
- * special-skill descriptions from skillTree.json. parent.skillsLoaded tells the dashboard
- * this tab finished loading so it can hide the tab again.
- */
-function init()
-{
-    let map = document.getElementById('tree');
-    let image = document.getElementById('skillImg');
-    new ResponsiveImageMap(map, image, 1920);
-    setTreeZoom(); //This device's saved zoom
-    image.addEventListener("load", () => window.dispatchEvent(new Event("resize"))); //Sizes are only right once the picture is in
-    document.getElementById("hideCovers").onclick = function(){handleButtonClick(this);};
-    //Clicking outside the popup or pressing Esc is the same as Cancel
-    document.getElementById("coverBackdrop").onclick = () => document.getElementById("hideCovers").click();
-    document.addEventListener("keydown", (e) => {if(e.key == "Escape" && !document.getElementById("cover").classList.contains("invisible")){document.getElementById("hideCovers").click();}});
-    document.getElementById("unlock").onclick = function(){handleButtonClick(this);};
-    parent.skillsLoaded = true;
-}
-
-/**
- * Puts a dark round cover (images/hide.png) over every circle on the tree, positioned
- * from each <area>'s x,y,radius. The covers are what the player actually clicks.
- */
-function summonDarkness(map, image)
-{
-    for(let token of map.children)
-    {
-        var newImage = document.createElement("img");
-        newImage.src = 'images/hide.png';
-        newImage.classList.add("skillCover"); //No frame (see .skillCover in Styles.css)
-        newImage.style.border = "none";
-        newImage.style.margin = "0px";
-        newImage.style.position = "absolute";
-        newImage.id = token.title;
-        newImage.area = token;
-        document.getElementById("map").appendChild(newImage);
-        newImage.onclick = handleClick;
-    }
-    placeCovers(image);
-}
-
-/**
- * Moves every cover onto its circle, from the <area> coords (already scaled to the picture's
- * current size). Runs again whenever the picture changes size (window resize or zoom).
- */
-function placeCovers(image)
-{
-    for(let cover of document.querySelectorAll("#map img.skillCover"))
-    {
-        if(!cover.area){continue;}
-        let [x, y, radius] = cover.area.coords.split(",").map((n) => parseInt(n));
-        x += image.offsetLeft; y += image.offsetTop;
-        cover.style.width = (radius*2) + "px";
-        cover.style.height = (radius*2) + "px";
-        cover.style.left = (x - radius) + "px";
-        cover.style.top = (y - radius) + "px";
-    }
+    let meter = tree?.meter?.name ? ` Some skills raise your ${escapeHtml(tree.meter.name)}.` : "";
+    popup("Skill Tree", `<p>You get one skill point each level${parseInt(me?.skillPoints) ? `, plus ${parseInt(me.skillPoints)} extra from your DM` : ""}. Your starting skill is free.</p>
+        <p>Click a skill to see what it does. You can unlock a skill once a skill joined to it by a line is unlocked: those have a light ring.</p>
+        <p>Bonuses go straight onto your sheet (shown in a different colour there), and abilities a skill gives go into your Favorites.${meter} Unlocked skills can copy their text into a box on your sheet.</p>
+        <p>Reset gives you all your points back.</p>`);
+    document.getElementById("hideCovers").innerHTML = "Done";
 }
 
 /**
@@ -241,141 +271,22 @@ function setTreeZoom(level)
     level = Math.min(300, Math.max(50, level));
     try{localStorage.setItem("skillTreeZoom", level);}catch(e){}
 
-    let image = document.getElementById("skillImg");
-    if(!image){return level;}
-    image.style.width = `${level}%`;
-    image.style.height = "auto";
-    document.getElementById("map").style.overflowX = level > 100 ? "auto" : ""; //Wider than the page: scroll sideways inside the tab
-    window.dispatchEvent(new Event("resize")); //Re-fits the circles and covers
+    let svg = host()?.querySelector("svg");
+    if(svg){svg.style.width = `${level}%`;}
+    document.getElementById("map").style.overflowX = level > 100 ? "auto" : "";
     return level;
 }
 window.setTreeZoom = setTreeZoom;
 
-/**
- * A cover was clicked. If that skill is already unlocked (cover see-through), clicking
- * it un-learns the skill. Otherwise it opens the popup describing the skill.
- */
-function handleClick()
+function init()
 {
-    if(this.style.opacity == "0")
-    {
-        deleteDoc(`playerChar/${player}/skillTree/${this.id}`, "active");
-        reload(1);
-    }
-
-    else
-    {
-        handleButtonClick(this.id);
-    }
-}
-
-/**
- * Adds `modifier` to the running bonus total for one ability score.
- */
-function changeSkill(modifier, skill)
-{
-    skills[skill] = skills[skill] + modifier;
-}
-
-/**
- * Writes the summary under the tree: the ability-score bonuses, then any special
- * infusion abilities with the total infusion %.
- */
-function updateDisplay()
-{
-    let skillDisplay = document.getElementById("skillDisplay");
-    let abilityDisplay = document.getElementById("beast");
-    let stat = "";
-    let abilities = "";
-
-    for(let key of Object.keys(skills))
-    {
-        stat += `<li>${key}: +${skills[key]}</li>`;
-    }
-
-    skillDisplay.innerHTML = `<p>Plus to Stats:</p> <p><ul>${stat}</ul></p>`;   
-
-    if(Object.keys(infused).length > 0)
-    {
-        for(let key of Object.keys(infused))
-        {
-            abilities += `<li>${key}: ${infused[key]}</li>`;
-        }
-    
-        abilityDisplay.innerHTML = `<p>Abilities<ul>${abilities}</ul></p><h3>${abilityDisplay.title} ${infusedRate}%</h3>`;
-    }
-}
-
-/**
- * Runs the popup (#cover). Depending on what was clicked:
- *   helpBtn    -> explains how the tree works
- *   hideCovers -> Cancel: closes the popup
- *   unlock     -> saves the skill as "active" and reloads
- *   a circle   -> shows that skill's name and what it gives, ready to Unlock
- */
-function handleButtonClick(elm)
-{
-    let viewDiv = document.getElementById("cover");
-    viewDiv.classList = "";
-    viewDiv.style.zIndex = "1011";
-    let viewTitle = document.getElementById("viewTitles");
-    let showInstructions = document.getElementById("showInstruction");
-
-    switch(elm.id)
-    {
-        case "helpBtn":
-            viewTitle.innerHTML = "Tech Tree";
-            showInstructions.innerHTML = "This is your tech tree, each level up after level one gives you one point to spend on the tree. Once unlocked it can't be undone in game, by clicking on one of the circles it will tell you what it unlocks. If you change your mind about unlocking it, click cancel. If you want to unlock it, click unlock. All your current changes will display underneath the chart.";
-            break;
-        
-        case "hideCovers":
-            viewDiv.classList = "invisible";
-            break;
-        
-        case "unlock":
-            setDoc(`playerChar/${player}/skillTree/${elm.title}`, "active");
-            viewDiv.classList = "invisible";
-            reload(1);
-            break;
-        
-        default:
-            document.getElementById("unlock").title = elm;
-            document.getElementById("unlock").classList.remove("invisible");
-            let skill = getSkillName(toTitleCase(elm));
-            
-            if(Object.keys(skills).includes(`${skill}`))
-            {
-                viewTitle.innerHTML = skill;
-                showInstructions.innerHTML = `+1 to ${skill} ability score.`;
-            }
-
-            else
-            {
-                switch(skill)
-                {
-                    case "All":
-                        viewTitle.innerHTML = skill;
-                        showInstructions.innerHTML = `+1 to all 6 ability scores.`;
-                        break;
-
-                    case "Start":
-                        viewTitle.innerHTML = "Starting";
-                        showInstructions.innerHTML = `This is unlocked for Level 1.`;
-                        break;
-
-                    case "Empty":
-                        viewTitle.innerHTML = "Empty";
-                        showInstructions.innerHTML = `This needs unlocked before you can progress further.`;
-                        break;
-
-                    default:
-                        viewTitle.innerHTML = skillDesc[player][elm]["name"];
-                        showInstructions.innerHTML = skillDesc[player][elm]["desc"];
-                        break;
-                }
-            }
-            break;
-    }
+    document.getElementById("hideCovers").onclick = closePopup;
+    document.getElementById("coverBackdrop").onclick = closePopup;
+    document.addEventListener("keydown", (e) => {if(e.key == "Escape"){closePopup();}});
+    document.getElementById("treeHelp").onclick = showHelp;
+    document.getElementById("resetTree").onclick = askReset;
+    loadActions();
+    try{parent.skillsLoaded = true;}catch(e){}
 }
 
 init();

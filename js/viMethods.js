@@ -63,7 +63,7 @@ export let quickAction = false;
  * ------------------------------------------------------------------------------------ */
 
 /** Top-level database sections that are shared, not per campaign. */
-export const SHARED_PATHS = ["files", "logins", "campaignList", "activeCampaign", "campaigns"];
+export const SHARED_PATHS = ["files", "logins", "campaignList", "activeCampaign", "campaigns", "skillTemplates"]; //skillTemplates: skill tree templates for any campaign
 export const DEFAULT_CAMPAIGN = "infused";
 export const DM_LOGIN = "Vi";
 

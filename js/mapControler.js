@@ -91,14 +91,26 @@ export function setWholeInteractive(data)
 const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
 
 /**
+ * The skill tree's meter under the stats (e.g. "Infusion Rate: 50%"); hidden when the
+ * campaign's tree has none.
+ */
+function showMeter(data = window.wholeChar)
+{
+    let line = document.getElementById("infusionRate");
+    if(!line){return;}
+    let meter = window.skillMeter;
+    line.style.display = meter ? "block" : "none";
+    if(meter){line.innerHTML = `${meter.name}: ${data?.[window.player]?.["stats"]?.[meter.stat] || 0}%`;}
+}
+
+/**
  * parent.js calls this whenever character data changes. Updates the AC, infusion %
  * and bardic inspiration lines, applies the player's saved map zoom and sheet zoom,
  * and on the first call starts everything (init).
  */
 export function setWholeCharCont(data)
 {
-    let infusedRate = document.getElementById("infusionRate");
-    infusedRate.innerHTML = `${infusedRate.title} ${data[window.player]["stats"]["InfusedRate"]}%`;
+    showMeter(data);
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
 
@@ -237,11 +249,16 @@ function init()
     currentLv = window.wholeChar[window.player]["stats"]["lv"] + "th level";
     currentToken = window.wholeChar[window.player]["currentToken"];
 
-    //Skill trees only exist for some characters (Infused ones): hide the tab for everyone else
-    fetch('src/skillTree.json').then(res => res.json()).then((trees) =>
+    //The Skill Tree tab only shows when this campaign has a tree (made on the DM Site) that isn't
+    //switched off for this character; the tree's meter (e.g. Infusion Rate) shows under the stats
+    onValue(dbRef("skillTree"), (snapshot) =>
     {
-        if(!trees?.[window.player]){document.querySelector('button[name="skills"]')?.classList.add("noSkillTreeTab");}
-    }).catch(() => {});
+        let tree = snapshot.val();
+        let has = !!tree?.nodes && !tree.off?.[window.player];
+        document.querySelector('button[name="skills"]')?.classList.toggle("noSkillTreeTab", !has);
+        window.skillMeter = has && tree.meter?.name && tree.meter?.stat ? tree.meter : null;
+        showMeter();
+    });
 
     for(let diceSelect of document.getElementsByClassName("diceSelect")){diceSelect.onclick = handleDiceSelect;}
     document.getElementById("questCard").onclick = handleLoadQuests;
@@ -2862,7 +2879,8 @@ function handleUseAction(targets, manual = null)
         // {@infuseRate}: d100 against the player's infusion rate.
         if(description.includes("{@infuseRate"))
         {
-            let rate = parseInt(window.wholeChar[window.player]["infusedRate"]);
+            let stat = window.skillMeter?.stat || "InfusedRate"; //The skill tree's meter: the same number shown under the stats
+            let rate = parseInt(window.wholeChar[window.player]["stats"]?.[stat]) || 0;
             let roll = diceRoller("1", "100", "0");
             let result;
 
