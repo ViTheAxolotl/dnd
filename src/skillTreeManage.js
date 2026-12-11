@@ -1,18 +1,22 @@
 /**
- * skillTreeManage.js — the DM Site's Manage Skill Tree screen (opened from Campaigns).
+ * skillTreeManage.js — the DM Site's skill tree screens (opened from Campaigns), in two modes:
+ *   • Templates ("Manage Templates"): make, edit and delete templates, and load one into a campaign
+ *   • One character ("Skill Tree" next to a player): their campaign's tree showing what they've
+ *     unlocked, their version of unique skills, unlock / lock skills for them, extra points,
+ *     tree on/off, reset, and what the tree has put on their sheet. Moving or adding skills
+ *     here changes the campaign's tree for everyone.
  *
  * Templates (skillTemplates/<id>) are trees to start from. A campaign uses its own copy
  * (campaigns/<id>/skillTree), so editing one never changes another. See skillTreeCore.js for
  * what a tree holds.
  *
  * The screen, top to bottom:
- *   • Edit: which tree is on the canvas (a campaign's, or a template), and the template tools:
- *     new, save as template, load a template into a campaign, delete
+ *   • the template tools (and, in Templates, which template is on the canvas)
  *   • the canvas: drag skills to move them; + Skill, Connect (click two skills to add or
  *     remove the line between them), Delete; zoom and full screen; the tree's own settings
  *   • the selected skill: name and text, picture, size, effects, linked abilities, and
  *     "Same for everyone" / "Unique per character" (unique skills are written per character)
- *   • Characters (campaign trees): points, extra points, tree on/off, reset
+ *   • (one character) their points, extra points, tree on/off, reset and bonuses
  * Save writes the canvas. For a campaign it then brings every character's sheet and
  * Favorites up to date (the players' Skill Tree tab does the same whenever it opens).
  */
@@ -37,29 +41,32 @@ const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
  * Opens the screen in `host`. `campaigns` is {id: {name}}, `liveCampaign` the id to start on,
  * `onDone` runs when the DM leaves.
  */
-export function openSkillTreeManager(host, {campaigns = {}, liveCampaign = null, onDone} = {})
+export function openSkillTreeManager(host, {campaigns = {}, liveCampaign = null, character = null, login = null, onDone} = {})
 {
-    let m = new Manager(host, campaigns, liveCampaign, onDone);
+    let m = new Manager(host, campaigns, liveCampaign, onDone, character, login);
     m.start();
     return m;
 }
 
 class Manager
 {
-    constructor(host, campaigns, live, onDone)
+    constructor(host, campaigns, live, onDone, character, login)
     {
         this.host = host;
         this.campaigns = campaigns;
         this.live = live;
         this.onDone = onDone;
+        this.character = character;   //One character's tree (null = templates)
+        this.login = login;
+        this.mode = character ? "character" : "templates";
         this.templates = {};
-        this.target = {kind: "campaign", id: live};
-        this.tree = null;        //Working copy on the canvas (null = this campaign has none)
+        this.target = character ? {kind: "campaign", id: live} : {kind: "template", id: null};
+        this.tree = null;        //Working copy on the canvas (null = none)
         this.saved = "null";     //What was last loaded/saved, to spot unsaved changes
         this.selected = null;
         this.linkFrom = null;
         this.connecting = false;
-        this.forChar = null;     //Whose version of a unique skill is being edited
+        this.forChar = character; //Whose version of a unique skill is shown and edited
         this.chars = {};         //playerChar of the campaign on the canvas
         this.actions = {};
         this.zoom = 100;
@@ -68,10 +75,14 @@ class Manager
     async start()
     {
         this.build();
+        this.templates = (await get(db("skillTemplates"))).val() ?? {};
         onValue(db("skillTemplates"), (snap) => {this.templates = snap.val() ?? {}; this.drawTargets(); this.drawTemplateTools();});
         this.loadActions();
+        if(this.mode == "templates"){this.target.id = Object.keys(this.templates).sort((a, b) => this.templateName(a).localeCompare(this.templateName(b)))[0] ?? null;}
         await this.open(this.target);
     }
+
+    templateName(id){return this.templates[id]?.name ?? id;}
 
     /** Every ability the site knows (for linking): the file plus the dashboard's extras. */
     async loadActions()
@@ -99,11 +110,13 @@ class Manager
         root.id = "skillTreeManager";
 
         let head = el("div", "stHead campaignSection bg-stone objectBorder");
-        head.innerHTML = `<h4>Manage Skill Tree</h4>`;
+        this.heading = el("h4", "", this.mode == "templates" ? "Skill Tree Templates" : "Skill Tree");
+        head.appendChild(this.heading);
         let editLine = el("div", "campaignLine stEditLine");
-        editLine.append("Edit ");
+        editLine.append(this.mode == "templates" ? "Edit " : "");
         this.targetSelect = el("select", "stTarget");
         this.targetSelect.onchange = () => this.switchTo(this.targetSelect.value);
+        this.targetSelect.hidden = this.mode != "templates";
         editLine.appendChild(this.targetSelect);
         this.dirtyNote = el("span", "stDirty", "");
         editLine.appendChild(this.dirtyNote);
@@ -136,46 +149,46 @@ class Manager
         this.status.classList.toggle("error", !!isError);
     }
 
-    /** The Edit list: every campaign's tree, then every template. */
+    /** Templates: the list of templates to edit. */
     drawTargets()
     {
         let s = this.targetSelect;
         s.innerHTML = "";
-        let group = (label) => {let g = document.createElement("optgroup"); g.label = label; s.appendChild(g); return g;};
-        let campaignsGroup = group("Campaigns");
-        for(let [id, info] of Object.entries(this.campaigns).sort((a, b) => (a[1]?.name ?? a[0]).localeCompare(b[1]?.name ?? b[0])))
-        {
-            let o = document.createElement("option");
-            o.value = `campaign:${id}`;
-            o.textContent = `${info?.name ?? id}'s tree${id == this.live ? " (live)" : ""}`;
-            campaignsGroup.appendChild(o);
-        }
-        let templatesGroup = group("Templates");
-        for(let [id, t] of Object.entries(this.templates).sort((a, b) => (a[1]?.name ?? a[0]).localeCompare(b[1]?.name ?? b[0])))
+        let ids = Object.keys(this.templates).sort((a, b) => this.templateName(a).localeCompare(this.templateName(b)));
+        for(let id of ids)
         {
             let o = document.createElement("option");
             o.value = `template:${id}`;
-            o.textContent = `Template: ${t?.name ?? id}`;
-            templatesGroup.appendChild(o);
+            o.textContent = this.templateName(id);
+            s.appendChild(o);
         }
-        s.value = `${this.target.kind}:${this.target.id}`;
+        if(!ids.length){let o = document.createElement("option"); o.textContent = "No templates yet"; o.value = ""; s.appendChild(o);}
+        s.disabled = !ids.length;
+        if(this.target.kind == "template" && this.target.id){s.value = `template:${this.target.id}`;}
     }
 
     campaignName(id){return this.campaigns[id]?.name ?? id;}
 
-    /** New / Save as template / Load into a campaign / Delete. */
+    /** Templates: new / delete / load into a campaign. One character: save as template / load one in. */
     drawTemplateTools()
     {
         let box = this.templateTools;
         box.innerHTML = "";
         let button = (text, onclick) => {let b = this.el("button", "rowButton", text); b.type = "button"; b.onclick = onclick; return b;};
-
         let row1 = this.el("div", "campaignLine");
-        row1.append("Templates: ");
-        row1.appendChild(button("New template", () => this.newTemplate()));
-        if(this.tree){row1.appendChild(button("Save as new template", () => this.saveAsTemplate()));}
-        if(this.target.kind == "template"){row1.appendChild(button("Delete this template", () => this.deleteTemplate()));}
-        box.appendChild(row1);
+
+        if(this.mode == "templates")
+        {
+            row1.appendChild(button("New template", () => this.newTemplate()));
+            if(this.tree){row1.appendChild(button("Copy as new template", () => this.saveAsTemplate()));}
+            if(this.target.id){row1.appendChild(button("Delete this template", () => this.deleteTemplate()));}
+        }
+        else if(this.tree)
+        {
+            row1.append("Templates: ");
+            row1.appendChild(button(`Save ${this.campaignName(this.live)}'s tree as a template`, () => this.saveAsTemplate()));
+        }
+        if(row1.childNodes.length){box.appendChild(row1);}
 
         let ids = Object.keys(this.templates);
         if(ids.length)
@@ -183,13 +196,14 @@ class Manager
             let row2 = this.el("div", "campaignLine");
             row2.append("Load ");
             let pickT = this.el("select");
-            for(let id of ids){let o = document.createElement("option"); o.value = id; o.textContent = this.templates[id]?.name ?? id; pickT.appendChild(o);}
-            if(this.target.kind == "template"){pickT.value = this.target.id;}
+            for(let id of ids){let o = document.createElement("option"); o.value = id; o.textContent = this.templateName(id); pickT.appendChild(o);}
+            if(this.target.kind == "template" && this.target.id){pickT.value = this.target.id;}
             row2.appendChild(pickT);
             row2.append(" into ");
             let pickC = this.el("select");
             for(let id of Object.keys(this.campaigns)){let o = document.createElement("option"); o.value = id; o.textContent = this.campaignName(id); pickC.appendChild(o);}
-            pickC.value = this.target.kind == "campaign" ? this.target.id : this.live;
+            pickC.value = this.live;
+            pickC.disabled = this.mode == "character"; //One character's screen: their campaign
             row2.appendChild(pickC);
             row2.appendChild(button("Load", () => this.loadTemplateInto(pickT.value, pickC.value)));
             box.appendChild(row2);
@@ -223,12 +237,16 @@ class Manager
         }
         else
         {
-            this.tree = clone(this.templates[target.id] ?? (await get(db(`skillTemplates/${target.id}`))).val());
+            this.tree = target.id ? clone(this.templates[target.id] ?? (await get(db(`skillTemplates/${target.id}`))).val()) : null;
             this.chars = {};
         }
         if(this.tree){this.tree.nodes ??= {}; this.tree.links ??= {}; this.tree.meter ??= {name: "", stat: ""};}
         this.saved = stable(this.tree);
-        this.forChar = Object.keys(this.chars).sort()[0] ?? null;
+        if(this.mode == "character")
+        {
+            let shown = this.chars[this.character]?.charName;
+            this.heading.textContent = `${shown && shown != this.character ? `${shown} (${this.character})` : this.character}'s skill tree in ${this.campaignName(this.live)}`;
+        }
         this.drawTargets();
         this.drawTemplateTools();
         this.drawBody();
@@ -263,10 +281,10 @@ class Manager
      * Brings characters' sheets and Favorites in line with the saved tree (the same thing the
      * players' tab does when it opens). Reads each character fresh first. Returns how many changed.
      */
-    async syncAll(only = null)
+    async syncAll(only = null, campaignId = null)
     {
-        if(this.target.kind != "campaign"){return 0;}
-        let c = this.target.id;
+        let c = campaignId ?? (this.target.kind == "campaign" ? this.target.id : null);
+        if(!c){return 0;}
         let saved = (await get(db(`campaigns/${c}/skillTree`))).val();
         if(!saved?.nodes){return 0;}
         let fresh = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
@@ -291,8 +309,11 @@ class Manager
             await write(changes);
             changed++;
         }
-        let fresher = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
-        for(let key of Object.keys(this.chars)){if(fresher[key]){this.chars[key] = fresher[key];}}
+        if(this.target.kind == "campaign" && this.target.id == c)
+        {
+            let fresher = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
+            for(let key of Object.keys(this.chars)){if(fresher[key]){this.chars[key] = fresher[key];}}
+        }
         return changed;
     }
 
@@ -334,7 +355,8 @@ class Manager
         await write({[`skillTemplates/${this.target.id}`]: null});
         this.saved = "null";
         this.tree = null;
-        await this.open({kind: "campaign", id: this.live});
+        let next = Object.keys(this.templates).find((id) => id != this.target.id) ?? null;
+        await this.open({kind: "template", id: next});
         this.say("Template deleted.");
     }
 
@@ -356,9 +378,8 @@ class Manager
         if(current?.off){copy.off = current.off;}
         copy.templateFrom = templateId;
         await write({[`campaigns/${campaignId}/skillTree`]: copy});
-        await this.open({kind: "campaign", id: campaignId});
-        let n = await this.syncAll();
-        this.drawBody();
+        let n = await this.syncAll(null, campaignId);
+        if(this.mode == "character"){await this.open({kind: "campaign", id: campaignId});}
         this.say(`${esc(this.campaignName(campaignId))} now uses a copy of ${esc(template.name)}.` + (n ? ` Updated ${n} character${n == 1 ? "" : "s"}.` : ""));
     }
 
@@ -429,6 +450,12 @@ class Manager
         if(!this.tree)
         {
             let none = this.el("div", "campaignSection bg-stone objectBorder");
+            if(this.mode == "templates")
+            {
+                none.innerHTML = `<h4>No templates yet</h4><p class="campaignNote">Make one with <b>New template</b>, or open a player's <b>Skill Tree</b> and save their campaign's tree as a template.</p>`;
+                body.appendChild(none);
+                return;
+            }
             none.innerHTML = `<h4>${esc(this.campaignName(this.target.id))} has no skill tree</h4><p class="campaignNote">Players don't see a Skill Tree tab until it has one.</p>`;
             let line = this.el("div", "campaignLine");
             let blank = this.el("button", "rowButton", "Start a blank tree");
@@ -438,8 +465,7 @@ class Manager
             importBtn.onclick = () => this.importOld();
             line.appendChild(importBtn);
             none.appendChild(line);
-            let note = this.el("p", "campaignNote", "Or use <b>Load</b> above to give it a copy of a template.");
-            none.appendChild(note);
+            none.appendChild(this.el("p", "campaignNote", "Or use <b>Load</b> above to give it a copy of a template."));
             body.appendChild(none);
             return;
         }
@@ -462,7 +488,7 @@ class Manager
         tool("+", "Zoom in", () => this.setZoom(this.zoom + 25));
         let fullBtn = tool("", "Full screen", () => {});
         canvasCard.appendChild(bar);
-        this.hint = this.el("p", "campaignNote stHint", "Drag skills to move them. Click one to edit it.");
+        this.hint = this.el("p", "campaignNote stHint", this.defaultHint());
         canvasCard.appendChild(this.hint);
         this.canvas = this.el("div", "stCanvas");
         canvasCard.appendChild(this.canvas);
@@ -470,13 +496,29 @@ class Manager
         fullScreenButton(fullBtn, canvasCard);
         this.drawCanvas();
 
+        if(this.mode == "character"){left.appendChild(this.characterCard());}
         left.appendChild(this.settingsCard());
-        if(this.target.kind == "campaign"){left.appendChild(this.charactersCard());}
 
         // --- Selected skill ---
         this.panel = this.el("div", "campaignSection bg-stone objectBorder stPanel");
         right.appendChild(this.panel);
         this.drawPanel();
+    }
+
+    defaultHint()
+    {
+        if(this.mode == "character"){return `Bright = unlocked by ${esc(this.character)}, light ring = they could unlock next, dark = locked, ★ = unique per character. Drag skills to move them (for everyone in ${esc(this.campaignName(this.live))}); click one to edit it.`;}
+        return "Drag skills to move them. Click one to edit it. ★ = unique per character (written per character in a campaign).";
+    }
+
+    /** One character: what they've unlocked, and what they could unlock next. */
+    charState()
+    {
+        let data = this.chars[this.character] ?? {};
+        let unlocked = core.unlockedSet(this.tree, data.skillTree);
+        let points = core.pointInfo(this.tree, unlocked, data.stats?.lv, data.skillPoints);
+        let available = new Set(Object.keys(this.tree.nodes).filter((id) => core.unlockProblem(this.tree, id, this.character, unlocked, points) == ""));
+        return {data, unlocked, points, available};
     }
 
     setZoom(level)
@@ -491,13 +533,14 @@ class Manager
         this.connecting = on;
         if(!on || !this.linkFrom){this.linkFrom = null;} //Connect starts fresh: click the two skills to join
         if(this.connectBtn){this.connectBtn.classList.toggle("on", on);}
-        if(this.hint){this.hint.innerHTML = on ? (this.linkFrom ? "Click another skill to add or remove its line. Esc or Connect again to stop." : "Click the first skill.") : "Drag skills to move them. Click one to edit it.";}
+        if(this.hint){this.hint.innerHTML = on ? (this.linkFrom ? "Click another skill to add or remove its line. Esc or Connect again to stop." : "Click the first skill.") : this.defaultHint();}
         if(!quiet && this.canvas){this.drawCanvas();}
     }
 
     drawCanvas()
     {
-        let svg = core.drawTree(this.canvas, this.tree, {editing: true, selected: this.selected, character: this.forChar});
+        let state = this.mode == "character" ? this.charState() : {};
+        let svg = core.drawTree(this.canvas, this.tree, {editing: true, showState: this.mode == "character", unlocked: state.unlocked, available: state.available, selected: this.selected, character: this.forChar});
         svg.style.width = `${this.zoom}%`;
         if(this.linkFrom){svg.querySelector(`.stNode[data-id="${CSS.escape(this.linkFrom)}"]`)?.classList.add("linkFrom");}
         svg.querySelector(".stBackground").addEventListener("click", () => {if(!this.connecting){this.select(null);}});
@@ -672,39 +715,29 @@ class Manager
             label.appendChild(i);
             p.appendChild(label);
 
-            let chars = Object.keys(this.chars).sort();
-            if(this.target.kind != "campaign" || !chars.length)
+            if(this.mode != "character")
             {
-                p.appendChild(el("p", "campaignNote", "Each character's version is written on their campaign's tree. In a template these start blank."));
+                p.appendChild(el("p", "campaignNote", "Each character's version is written from their Skill Tree button on the Campaigns screen. In a template these start blank."));
                 content = null;
             }
             else
             {
-                if(!chars.includes(this.forChar)){this.forChar = chars[0];}
-                let who = el("label", "stField");
-                who.append("Editing for ");
-                let pick = el("select");
-                for(let c of chars)
-                {
-                    let o = document.createElement("option");
-                    o.value = c;
-                    let own = this.tree.characters?.[c]?.[id];
-                    o.textContent = `${c}${this.chars[c]?.charName && this.chars[c].charName != c ? ` (${this.chars[c].charName})` : ""}${own?.name ? "" : " — blank"}`;
-                    pick.appendChild(o);
-                }
-                pick.value = this.forChar;
-                pick.onchange = () => {this.forChar = pick.value; this.drawPanel();};
-                who.appendChild(pick);
-                p.appendChild(who);
+                p.appendChild(el("p", "campaignNote", `Below is ${esc(this.character)}'s own version of this skill.`));
                 ((this.tree.characters ??= {})[this.forChar] ??= {})[id] ??= {}; //(Empty until written: doesn't count as a change)
                 content = this.tree.characters[this.forChar][id];
             }
         }
+        else if(this.mode == "character")
+        {
+            p.appendChild(el("p", "campaignNote", `Shared: changes here apply to everyone in ${esc(this.campaignName(this.live))}.`));
+        }
+
+        if(this.mode == "character"){p.appendChild(this.unlockRow(id, node));}
 
         if(content)
         {
             let nameRow = el("label", "stField");
-            nameRow.append(node.unique ? `${this.forChar}'s skill name ` : "Name ");
+            nameRow.append(node.unique ? `${this.forChar}'s name for it ` : "Name ");
             let name = el("input");
             name.value = content.name ?? "";
             name.oninput = () => {content.name = name.value; changed();};
@@ -912,76 +945,122 @@ class Manager
      *  Characters                                                                  *
      * ---------------------------------------------------------------------------- */
 
-    charactersCard()
+    /** One character: unlock or lock the selected skill for them (no rules: you're the DM). */
+    unlockRow(id, node)
     {
         let el = this.el;
-        let card = el("div", "campaignSection bg-stone objectBorder stChars");
-        card.innerHTML = `<h4>Characters in ${esc(this.campaignName(this.target.id))}</h4>`;
-        let table = el("table", "campaignPlayers");
-        table.innerHTML = "<tr><th>Character</th><th>Level</th><th>Points used</th><th>Extra points</th><th>Unique skills</th><th>Tree</th><th></th></tr>";
-        let uniqueIds = Object.keys(this.tree.nodes).filter((id) => this.tree.nodes[id].unique);
-        let status = el("p", "campaignStatus");
+        let box = el("div", "stUnlockRow");
+        let {unlocked, points} = this.charState();
+        let who = esc(this.character);
+        if(node.start){box.innerHTML = `<b>Starting skill:</b> ${who} always has it.`; return box;}
 
-        for(let key of Object.keys(this.chars).sort())
+        let has = unlocked.has(id);
+        box.innerHTML = has ? `<b>Unlocked</b> by ${who}. ` : `<b>Locked</b> for ${who}. `;
+        if(!has)
         {
-            let data = this.chars[key];
-            let unlocked = core.unlockedSet(this.tree, data.skillTree);
-            let extra = parseInt(data.skillPoints) || 0;
-            let points = core.pointInfo(this.tree, unlocked, data.stats?.lv, extra);
-            let written = uniqueIds.filter((id) => this.tree.characters?.[key]?.[id]?.name).length;
-            let off = !!this.tree.off?.[key];
-            let tr = el("tr");
-            let cell = (html) => {let td = el("td", "", html); tr.appendChild(td); return td;};
-            cell(`${esc(key)}${data.charName && data.charName != key ? ` <small>(${esc(data.charName)})</small>` : ""}`);
-            cell(esc(data.stats?.lv ?? "?"));
-            cell(`${points.spent} / ${points.total}${points.left < 0 ? ` <b class="stOver">(${-points.left} over)</b>` : ""}`);
-
-            let extraCell = cell("");
-            let minus = el("button", "rowButton", "−"), plusBtn = el("button", "rowButton", "+"), shown = el("span", "stExtra", String(extra));
-            let setExtra = async (n) =>
-            {
-                n = Math.max(0, n);
-                await write({[`campaigns/${this.target.id}/playerChar/${key}/skillPoints`]: n || null});
-                data.skillPoints = n;
-                this.drawBody();
-            };
-            minus.onclick = () => setExtra(extra - 1);
-            plusBtn.onclick = () => setExtra(extra + 1);
-            extraCell.append(minus, shown, plusBtn);
-
-            cell(uniqueIds.length ? `${written} / ${uniqueIds.length}` : "—");
-
-            let toggle = el("button", "rowButton", off ? "Off" : "On");
-            toggle.title = off ? "Give this character the tree" : "Switch the tree off for this character (its bonuses come off their sheet)";
-            toggle.onclick = async () =>
-            {
-                if(this.dirty && !confirm("This saves your other changes to the tree too. Go on?")){return;}
-                this.tree.off ??= {};
-                if(off){delete this.tree.off[key];} else{this.tree.off[key] = true;}
-                await this.save();
-                this.drawBody();
-            };
-            cell("").appendChild(toggle);
-
-            let reset = el("button", "rowButton stDanger", "Reset");
-            reset.title = "Lock all their skills again and give back the points";
-            reset.onclick = async () =>
-            {
-                if(!confirm(`Reset ${key}'s skill tree? They get all their points back, and the tree's bonuses and abilities come off.`)){return;}
-                let keep = {};
-                for(let id of core.startIds(this.tree)){keep[id] = "active";}
-                if(!Object.keys(keep).length){keep.start1 = "active";}
-                await write({[`campaigns/${this.target.id}/playerChar/${key}/skillTree`]: keep});
-                await this.syncAll(key);
-                status.textContent = `Reset ${key}'s tree.`;
-                this.drawBody();
-            };
-            cell("").appendChild(reset);
-            table.appendChild(tr);
+            let problem = core.unlockProblem(this.tree, id, this.character, unlocked, points);
+            if(problem){box.appendChild(el("small", "campaignNote", `(For them: ${esc(problem)}) `));}
         }
-        card.appendChild(table);
-        card.appendChild(el("p", "campaignNote", "Points are one per level plus extra points (from items). Characters added later, or backups, start with the shared skills and blank unique ones until you write theirs."));
-        card.appendChild(status);
+        let b = el("button", "rowButton", has ? "Lock" : "Unlock for them");
+        b.type = "button";
+        b.onclick = async () =>
+        {
+            b.disabled = true;
+            await write({[`campaigns/${this.live}/playerChar/${this.character}/skillTree/${id}`]: has ? null : "active"});
+            await this.syncAll(this.character);
+            this.say(`${has ? "Locked" : "Unlocked"} ${esc(node.name || node.label || "the skill")} for ${who}.` + (this.dirty ? " (Save your other changes so their sheet uses them too.)" : ""));
+            this.drawCanvas();
+            this.drawPanel();
+            this.redrawCharacterCard();
+        };
+        box.appendChild(b);
+        return box;
+    }
+
+    redrawCharacterCard()
+    {
+        let old = this.root.querySelector(".stCharCard");
+        if(old){old.replaceWith(this.characterCard());}
+    }
+
+    /** One character: points, extra points, tree on/off, reset, sheet, and what the tree gives them. */
+    characterCard()
+    {
+        let el = this.el;
+        let key = this.character;
+        let c = this.live;
+        let card = el("div", "campaignSection bg-stone objectBorder stCharCard");
+        let {data, unlocked, points} = this.charState();
+        if(!data.stats)
+        {
+            card.innerHTML = `<h4>${esc(key)}</h4><p class="campaignNote">${esc(key)} has no character sheet in ${esc(this.campaignName(c))}.</p>`;
+            return card;
+        }
+        let extra = parseInt(data.skillPoints) || 0;
+        let off = !!this.tree.off?.[key];
+        let uniqueIds = Object.keys(this.tree.nodes).filter((id) => this.tree.nodes[id].unique);
+        let written = uniqueIds.filter((id) => this.tree.characters?.[key]?.[id]?.name).length;
+        let shownName = data.charName || key;
+        card.appendChild(el("h4", "", `${esc(shownName)}${this.login && this.login != shownName ? ` <small>(${esc(this.login)}'s character)</small>` : ""}`));
+
+        let facts = el("table", "campaignPlayers stFacts");
+        let fact = (label, value) => {let tr = el("tr"); tr.append(el("th", "", label), el("td", "", value)); facts.appendChild(tr); return tr.lastChild;};
+        fact("Level", esc(data.stats.lv ?? "?"));
+        fact("Skill points", `${points.spent} used of ${points.total} (${Math.max(0, points.left)} left)${points.left < 0 ? ` <b class="stOver">${-points.left} over</b>` : ""}`);
+        let extraCell = fact("Extra points", "");
+        let minus = el("button", "rowButton", "−"), plusBtn = el("button", "rowButton", "+"), shown = el("span", "stExtra", String(extra));
+        let setExtra = async (n) =>
+        {
+            n = Math.max(0, n);
+            await write({[`campaigns/${c}/playerChar/${key}/skillPoints`]: n || null});
+            data.skillPoints = n;
+            this.drawCanvas();
+            this.redrawCharacterCard();
+        };
+        minus.onclick = () => setExtra(extra - 1);
+        plusBtn.onclick = () => setExtra(extra + 1);
+        extraCell.append(minus, shown, plusBtn, el("small", "campaignNote", " from items"));
+        if(uniqueIds.length){fact("Unique skills written", `${written} of ${uniqueIds.length}`);}
+
+        let bonus = data.skillBonus ?? {};
+        let bonusLines = [];
+        for(let a of core.ABILITIES){if(bonus[`${a}-ext`]){bonusLines.push(`${a} +${bonus[`${a}-ext`]}`);}}
+        for(let [stat, label] of core.STAT_EFFECTS){if(bonus[stat]){bonusLines.push(`${label} ${bonus[stat] > 0 ? "+" : ""}${bonus[stat]}`);}}
+        if(this.tree.meter?.stat && bonus[this.tree.meter.stat]){bonusLines.push(`${esc(this.tree.meter.name)} ${bonus[this.tree.meter.stat]}%`);}
+        fact("On their sheet", bonusLines.length ? esc(bonusLines.join(", ")) : "Nothing yet");
+        let favs = Object.values(data.skillFavorites ?? {}).flatMap((names) => Object.keys(names ?? {}));
+        fact("In their Favorites", favs.length ? esc(favs.join(", ")) : "Nothing yet");
+        card.appendChild(facts);
+
+        let line = el("div", "campaignLine");
+        let toggle = el("button", "rowButton", off ? "Give them the tree" : "Switch tree off");
+        toggle.title = off ? "They get the Skill Tree tab again" : "Hides their Skill Tree tab and takes the tree's bonuses off their sheet";
+        toggle.onclick = async () =>
+        {
+            if(this.dirty && !confirm("This saves your other changes to the tree too. Go on?")){return;}
+            this.tree.off ??= {};
+            if(off){delete this.tree.off[key];} else{this.tree.off[key] = true;}
+            await this.save();
+            this.drawBody();
+        };
+        let reset = el("button", "rowButton stDanger", "Reset their tree");
+        reset.onclick = async () =>
+        {
+            if(!confirm(`Reset ${key}'s skill tree? They get all their points back, and the tree's bonuses and abilities come off.`)){return;}
+            let keep = {};
+            for(let id of core.startIds(this.tree)){keep[id] = "active";}
+            if(!Object.keys(keep).length){keep.start1 = "active";}
+            await write({[`campaigns/${c}/playerChar/${key}/skillTree`]: keep});
+            await this.syncAll(key);
+            this.say(`Reset ${esc(key)}'s tree.`);
+            this.drawBody();
+        };
+        let sheet = el("button", "rowButton", "Open their sheet");
+        sheet.title = "Their character sheet, in a new tab";
+        sheet.onclick = () => window.open(`sheet.html?campaign=${encodeURIComponent(c)}&char=${encodeURIComponent(key)}`, "_blank");
+        line.append(toggle, reset, sheet);
+        card.appendChild(line);
+        if(off){card.appendChild(el("p", "campaignNote", "The tree is switched off for them: no Skill Tree tab and no bonuses."));}
         return card;
     }
 }

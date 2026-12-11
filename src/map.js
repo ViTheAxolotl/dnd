@@ -560,7 +560,9 @@ function addCharacter(character, update)
     
     if(!character["title"].includes("Hidden"))
     {
-        char[1].title = `${character["id"]}:${character["title"]}`;
+        //(The id before ":" is read back by targeting, so it stays first; a character's chosen name goes last)
+        let shownName = window.wholeChar?.[character["id"]]?.["charName"];
+        char[1].title = `${character["id"]}:${character["title"]}` + (shownName && shownName != character["id"] ? ` (${shownName})` : "");
     }
 
     if(window.wholeChar[window.player]["currentToken"] == character["id"])

@@ -94,6 +94,14 @@ const INTERACTIVE_LIFETIME = 5 * 60 * 1000;
  * The skill tree's meter under the stats (e.g. "Infusion Rate: 50%"); hidden when the
  * campaign's tree has none.
  */
+function showControlledName(data = window.wholeChar)
+{
+    let line = playerName ?? document.getElementById("name");
+    if(!line){return;}
+    let id = data?.[window.player]?.["currentToken"];
+    line.textContent = data?.[id]?.["charName"] || toTitleCase(id ?? ""); //A character's chosen name (set on their sheet), else the token's id
+}
+
 function showMeter(data = window.wholeChar)
 {
     let line = document.getElementById("infusionRate");
@@ -111,6 +119,7 @@ function showMeter(data = window.wholeChar)
 export function setWholeCharCont(data)
 {
     showMeter(data);
+    if(!firstRun){showControlledName(data);}
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
 
@@ -277,7 +286,7 @@ function setMainVaribles()
     document.getElementById("statusMenuBtn").onclick = openStatusMenu;
     listenFavorites(); //Folders bubbles on the Actions tab need the favourites too
     buttons = document.getElementsByClassName("inOrDe");
-    playerName.innerHTML = toTitleCase(window.wholeChar[window.player]["currentToken"]);
+    showControlledName();
     //Only map tokens ("tokens <id>"): a token id can also be a page class (the "invisible" token
     //matched every hidden element on the page, so Change Token and HP changes broke)
     currentCharacter = document.getElementsByClassName(`tokens ${window.wholeChar[window.player]["currentToken"]}`);

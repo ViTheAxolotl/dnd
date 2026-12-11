@@ -3185,3 +3185,13 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .stChars td .rowButton, .stToolbar .rowButton { min-width: 0; }
 .stChars td:nth-child(4) { white-space: nowrap; }
 .stToolbar .fullBtn { width: 44px; height: 34px; }
+.stFacts { margin: 0 0 8px; text-align: left; }
+.stFacts th { white-space: nowrap; padding-right: 10px; }
+.stFacts td .rowButton { width: auto; min-width: 0; margin: 0 2px; padding: 0 8px; }
+.stCharCard .campaignLine .rowButton { width: auto; }
+.stUnlockRow { margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--brass-dim, #7d6230); border-radius: 6px; background: rgba(0, 0, 0, .18); }
+.stUnlockRow .rowButton { width: auto; margin: 4px 0 0; }
+
+/* Character sheet: the name box, and the note when the DM is editing a player's sheet */
+.charNameBox { width: 90%; font-size: 1.25rem; font-weight: bold; text-align: center; }
+.sheetOwnerNote { margin: 0; padding: 8px 12px; background: #5e3a1f; color: #fff3d0; font-weight: bold; text-align: center; text-indent: 0; }

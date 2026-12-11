@@ -1929,6 +1929,8 @@ onValue(dbRef("campaignList"), (snapshot) =>
 });
 onValue(dbRef("logins"), (snapshot) => {loginsData = snapshot.val() ?? {}; refreshCampaignScreen();});
 onValue(dbRef(`campaigns/${campaign}/players`), (snapshot) => {livePlayers = snapshot.val() ?? {}; refreshCampaignScreen();});
+let liveOwned = {};          //campaigns/<live>/characters: Login -> {character: true}, every character each login has here (backups too)
+onValue(dbRef(`campaigns/${campaign}/characters`), (snapshot) => {liveOwned = snapshot.val() ?? {}; refreshCampaignScreen();});
 
 /** A campaign's display name. */
 function campaignName(id)
@@ -2636,7 +2638,7 @@ function drawCampaigns()
     let chars = window.top.parent.wholeChar ?? {};
     let table = document.createElement("table");
     table.classList = "campaignPlayers";
-    table.innerHTML = "<tr><th>Login</th><th>Plays</th><th>Name shown</th><th></th></tr>";
+    table.innerHTML = "<tr><th>Login</th><th>Plays</th><th>Characters</th><th></th></tr>";
     let playersStatus;
     let logins = Object.keys(livePlayers).filter((l) => l != DM_LOGIN).sort((a, b) => a.localeCompare(b));
 
@@ -2665,15 +2667,24 @@ function drawCampaigns()
         charSelect.disabled = player == DM_LOGIN;
         charCell.appendChild(charSelect);
 
+        //Every character this login has in the campaign (the one they play and any backups);
+        //Skill Tree opens the one picked here. Names are changed on each character's sheet.
         let nameCell = document.createElement("td");
-        let nameInput = document.createElement("input");
-        nameInput.value = chars[current]?.["charName"] ?? "";
-        nameInput.placeholder = current;
-        nameCell.appendChild(nameInput);
-        charSelect.onchange = () => {nameInput.value = chars[charSelect.value]?.["charName"] ?? ""; nameInput.placeholder = charSelect.value;};
+        let ownSelect = document.createElement("select");
+        let owned = [...new Set([current, ...Object.keys(liveOwned[player] ?? {})])].filter((c) => c && chars[c]);
+        for(let c of owned.sort((a, b) => a.localeCompare(b)))
+        {
+            let option = document.createElement("option");
+            option.value = c;
+            let shown = chars[c]?.["charName"];
+            option.text = (shown && shown != c ? `${shown} (${c})` : c) + (c == current ? " - playing" : "");
+            ownSelect.appendChild(option);
+        }
+        if(!owned.length){let option = document.createElement("option"); option.text = "None"; option.value = ""; ownSelect.appendChild(option); ownSelect.disabled = true;}
+        ownSelect.value = owned.includes(current) ? current : (owned[0] ?? "");
+        nameCell.appendChild(ownSelect);
 
         let buttonCell = document.createElement("td");
-        submitOnEnter(row, () => buttonCell.firstChild); //Enter in the name box saves this player
         buttonCell.appendChild(makeRowButton("Save", () =>
         {
             let pick = charSelect.value;
@@ -2682,8 +2693,13 @@ function drawCampaigns()
             if(!chars[pick]){playersStatus(`There's no character called ${pick} in ${campaignName(campaign)}.`, true); return;}
 
             if(player != DM_LOGIN && pick != current){setDoc(`campaigns/${campaign}/players/${player}`, pick);}
-            if(nameInput.value.trim() != "" && nameInput.value.trim() != (chars[pick]?.["charName"] ?? "")){setDoc(`playerChar/${pick}/charName`, nameInput.value.trim());}
-            playersStatus(`Saved ${player}: plays ${pick}` + (nameInput.value.trim() ? ` (shown as ${nameInput.value.trim()})` : "") + ".");
+            playersStatus(`Saved ${player}: plays ${pick}.`);
+        }));
+
+        buttonCell.appendChild(makeRowButton("Skill Tree", () =>
+        {
+            if(!ownSelect.value){playersStatus(`${player} has no character to open.`, true); return;}
+            openSkillTrees({character: ownSelect.value, login: player});
         }));
 
         if(player != DM_LOGIN)
@@ -2777,28 +2793,31 @@ function drawCampaigns()
  */
 function skillTreeSection()
 {
-    let section = campaignSection(`Skill tree in ${campaignName(campaign)}`);
+    let section = campaignSection(`Skill trees`);
     let note = document.createElement("p");
     note.classList = "campaignNote";
     note.textContent = "Checking…";
     get(ref(database, `campaigns/${campaign}/skillTree/name`)).then((snap) =>
     {
-        note.innerHTML = snap.val() ? `Uses its own copy of <b>${snap.val()}</b>.` : "No skill tree yet: players don't see the Skill Tree tab.";
+        note.innerHTML = (snap.val() ? `${campaignName(campaign)} uses its own copy of <b>${snap.val()}</b>.` : `${campaignName(campaign)} has no skill tree yet: players don't see the Skill Tree tab.`) + " Each player's tree is under their <b>Skill Tree</b> button above.";
     }).catch(() => {note.textContent = "";});
     let line = document.createElement("div");
     line.classList = "campaignLine";
-    line.appendChild(makeRowButton("Manage Skill Tree", openSkillTrees));
+    line.appendChild(makeRowButton("Manage Templates", () => openSkillTrees()));
     section.appendChild(note);
     section.appendChild(line);
     return section;
 }
 
-/** Swaps the Campaigns screen for the Manage Skill Tree screen. Done reloads the DM Site. */
-function openSkillTrees()
+/**
+ * Swaps the Campaigns screen for the skill tree screen: templates (no character), or one
+ * character's tree in the live campaign. Done reloads the DM Site.
+ */
+function openSkillTrees({character = null, login = null} = {})
 {
     document.getElementById("campaignScreen")?.remove();
     for(let row of document.querySelectorAll(".actionRow")){row.remove();}
-    openSkillTreeManager(div, {campaigns: campaignListData, liveCampaign: campaign, onDone: () => window.location.reload()});
+    openSkillTreeManager(div, {campaigns: campaignListData, liveCampaign: campaign, character, login, onDone: () => window.location.reload()});
 }
 
 /** True when this login can't sign in (disabled or deleted from the site). */

@@ -356,11 +356,13 @@ const svgEl = (tag, attrs = {}) => {let e = document.createElementNS(SVG_NS, tag
  *   available   Set of ids that could be unlocked now (drawn with a light ring)
  *   selected    id drawn highlighted (editor)
  *   editing     true = editor look: nothing darkened, unique skills marked
+ *   showState   with editing: still show unlocked / available / locked (the DM's view of one character)
  *   onNode(id, event), onBackground(event)
  */
 export function drawTree(host, tree, opts = {})
 {
-    let {character, unlocked = new Set(), available = new Set(), selected = null, editing = false} = opts;
+    let {character, unlocked = new Set(), available = new Set(), selected = null, editing = false, showState = false} = opts;
+    let plain = editing && !showState;
     let w = tree?.width || 1600, h = tree?.height || 900;
     let svg = svgEl("svg", {viewBox: `0 0 ${w} ${h}`, class: "skillTreeSvg", role: "img", "aria-label": tree?.name ?? "Skill tree"});
     let defs = svgEl("defs");
@@ -372,7 +374,7 @@ export function drawTree(host, tree, opts = {})
     {
         let a = tree.nodes?.[link.a], b = tree.nodes?.[link.b];
         if(!a || !b){continue;}
-        let lit = !editing && unlocked.has(link.a) && unlocked.has(link.b);
+        let lit = !plain && unlocked.has(link.a) && unlocked.has(link.b);
         lines.appendChild(svgEl("line", {x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: lit ? "stLink lit" : "stLink", "data-link": id}));
     }
     svg.appendChild(lines);
@@ -383,11 +385,11 @@ export function drawTree(host, tree, opts = {})
         let node = resolveNode(tree, id, character);
         let r = node.r || 50;
         let g = svgEl("g", {class: "stNode", "data-id": id, transform: `translate(${node.x} ${node.y})`, tabindex: "0", role: "button"});
-        let state = editing ? "edit" : unlocked.has(id) ? "unlocked" : available.has(id) ? "available" : "locked";
+        let state = plain ? "edit" : unlocked.has(id) ? "unlocked" : available.has(id) ? "available" : "locked";
         g.classList.add(state);
         if(selected == id){g.classList.add("selected");}
         if(node.unique){g.classList.add("unique");}
-        if(!editing && isBlank(node)){g.classList.add("blank");}
+        if(!plain && isBlank(node)){g.classList.add("blank");}
 
         g.appendChild(svgEl("circle", {r, class: "stFill"}));
         if(node.icon)
@@ -406,7 +408,7 @@ export function drawTree(host, tree, opts = {})
         if(editing && node.unique){let badge = svgEl("text", {x: r * 0.62, y: -r * 0.55, class: "stBadge"}); badge.textContent = "★"; g.appendChild(badge);}
 
         let title = svgEl("title");
-        title.textContent = editing && node.unique ? `${node.label || "Unique skill"} (unique per character)` : (node.name || (node.unique ? "Not written yet" : "Skill"));
+        title.textContent = plain && node.unique ? `${node.label || "Unique skill"} (unique per character)` : (node.name || (node.unique ? `${node.label || "Unique skill"}: not written yet` : "Skill"));
         g.appendChild(title);
 
         if(opts.onNode)
