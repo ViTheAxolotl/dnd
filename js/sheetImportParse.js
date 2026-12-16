@@ -1068,8 +1068,9 @@ export function fromRoll20Print(pages, title = "")
             let rows = printLines(near(items, (i) => i.y > lvl.y + 10 && i.x >= lvl.x - 3 && i.x < (timeCol?.x ?? nameCol.x + 70) - 2));
             for(let row of rows)
             {
-                let lvlText = printLines(row.items.filter((i) => i.x < nameCol.x - 2))[0]?.text ?? "";
-                let spell = clean(printLines(row.items.filter((i) => i.x >= nameCol.x - 2))[0]?.text ?? "");
+                let split = lvl.x + (nameCol.x - lvl.x) * 0.6; //Between the two headings (names start a little left of NAME)
+                let lvlText = printLines(row.items.filter((i) => i.x < split))[0]?.text ?? "";
+                let spell = clean(printLines(row.items.filter((i) => i.x >= split))[0]?.text ?? "");
                 if(!spell || spellSeen.has(spell.toLowerCase())){continue;}
                 spellSeen.add(spell.toLowerCase());
                 let level = /^(c|cantrip|0)$/i.test(lvlText) ? 0 : num(lvlText, null);
@@ -1100,9 +1101,9 @@ export function fromRoll20Print(pages, title = "")
 
     //Features pages: Class Features, Species Traits, Other Features (two columns of named entries)
     let entries = [];
+    let fullBackstory = [];
     if(featStart >= 0)
     {
-        let skip = ["BACKSTORY & PERSONALITY"];
         let current = null; //The section still open from the last page
         for(let n = featStart; n < pages.length; n++)
         {
@@ -1112,16 +1113,24 @@ export function fromRoll20Print(pages, title = "")
             let bands = [];
             let top = page.items.find((i) => i.s.trim() == "BACKSTORY, PERSONALITY & FEATURES");
             let startY = top ? top.y + 5 : 0;
-            for(let h of [...sectionHeads.sort((a, b) => a.y - b.y), {y: 9999, s: ""}])
+            for(let h of sectionHeads.sort((a, b) => a.y - b.y))
             {
                 bands.push({name: current, from: startY, to: h.y});
                 current = h.s.trim();
                 startY = h.y;
             }
+            bands.push({name: current, from: startY, to: 9999}); //The last section carries on to the next page
             for(let band of bands)
             {
-                if(!band.name || skip.includes(band.name)){continue;}
+                if(!band.name){continue;}
                 let inBand = page.items.filter((i) => i.y > band.from + 3 && i.y < band.to - 3);
+                if(band.name == "BACKSTORY & PERSONALITY") //The whole backstory (the sidebar on page 2 is cut short)
+                {
+                    let stop = inBand.find((i) => /^(Alignment|Pronouns)$/i.test(i.s.trim()));
+                    if(stop && !alignment){alignment = after(page.items, inBand.find((i) => /^Alignment$/i.test(i.s.trim())), 250);}
+                    fullBackstory.push(...printLines(inBand.filter((i) => !stop || i.y < stop.y - 3)));
+                    continue;
+                }
                 let heights = {};
                 for(let i of inBand){if(i.s.trim()){heights[Math.round(i.h)] = (heights[Math.round(i.h)] ?? 0) + i.s.length;}} //Body text is the size with the most writing
                 let bodyH = parseInt(Object.entries(heights).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 7);
@@ -1142,6 +1151,29 @@ export function fromRoll20Print(pages, title = "")
             }
         }
     }
+    //The full backstory: its own headings (in capitals) become headings here
+    if(fullBackstory.length)
+    {
+        let parts = [];
+        let part = {name: "", lines: []};
+        for(let line of fullBackstory)
+        {
+            if(/^[A-Z0-9][A-Z0-9 '’&,.:!?()-]{2,}$/.test(line.text) && /[A-Z]{3}/.test(line.text))
+            {
+                part = {name: line.text.toLowerCase().replace(/(^|[\s(-])([a-z])/g, (m, a, b) => a + b.toUpperCase()), lines: []};
+                parts.push(part);
+            }
+            else
+            {
+                if(!parts.includes(part)){parts.push(part);}
+                part.lines.push(line);
+            }
+        }
+        backstory = parts.map((x) => (x.name ? `<h5>${escapeHtml(x.name)}</h5>` : "") + textToRich(printParagraphs(x.lines))).join("");
+    }
+    else{backstory = textToRich(backstory);}
+    if(/…$/.test(appearance.trim())){warnings.push("Roll20 cut the Appearance text short in the printout (it ends with \"…\"), so check it after importing.");}
+
     let features = richEntries(entries.filter((e) => e.lines.length).map((e) => ({name: e.name, text: printParagraphs(e.lines)})));
     if(featStart < 0){warnings.push("The features pages weren't in this PDF, so Features & Traits is only the list from page 1.");}
     let featureList = !entries.length ? [label(p1, "CLASS FEATURES"), label(p1, "SPECIES TRAITS"), label(p1, "FEATS")].filter(Boolean)
@@ -1164,7 +1196,7 @@ export function fromRoll20Print(pages, title = "")
         additional: "",
         personality: "", ideals: "", bonds: "", flaws: "",
         appearance: textToRich(appearance),
-        backstory: textToRich(backstory),
+        backstory,
         allies: "", treasure: "",
         spellClass: spellAbility ? (classes[0]?.name ?? "") : "",
         spellAbility, spells, slots, warnings,
