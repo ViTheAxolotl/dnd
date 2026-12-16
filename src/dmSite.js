@@ -1983,8 +1983,6 @@ async function syncFirebaseLogins()
 
 /** The stat block relay (statblock-worker.js on Cloudflare Workers): loads WorldAnvil blocks by link. Put your Worker's address here. */
 const STATBLOCK_RELAY = "https://statblock.vitheaxolotl.workers.dev";
-/** The import Worker (workers/ddb-import-worker.js): loads D&D Wiki creature pages and their pictures. */
-const IMPORT_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
 const OPEN5E = "https://api.open5e.com/v2/creatures/";
 
 /**
@@ -2031,6 +2029,23 @@ function handlePasteStatBlock()
     searchSection.appendChild(results);
     let searchStatus = campaignStatus(searchSection);
     screen.appendChild(searchSection);
+
+    // --- Search D&D Wiki (homebrew creatures, through the stat block Worker) ---
+    let wikiSection = campaignSection("Search D&D Wiki (homebrew creatures)");
+    let wikiLine = document.createElement("div");
+    wikiLine.classList = "campaignLine";
+    let wikiInput = document.createElement("input");
+    wikiInput.placeholder = "e.g. watcher";
+    wikiInput.id = "statWikiInput";
+    let wikiBtn = makeRowButton("Search");
+    wikiLine.appendChild(wikiInput);
+    wikiLine.appendChild(wikiBtn);
+    wikiSection.appendChild(wikiLine);
+    let wikiResults = document.createElement("div");
+    wikiResults.id = "statWikiResults";
+    wikiSection.appendChild(wikiResults);
+    let wikiStatus = campaignStatus(wikiSection);
+    screen.appendChild(wikiSection);
 
     let section = campaignSection("Or paste a stat block");
     let box = document.createElement("textarea");
@@ -2175,7 +2190,7 @@ function handlePasteStatBlock()
     let loadLink = async () =>
     {
         let wikiPage = dandwikiPageFromLink(linkInput.value);
-        if(wikiPage){return loadWiki(wikiPage);}
+        if(wikiPage){return loadWiki(wikiPage, linkBtn, linkStatus);}
         let id = blockIdFromLink(linkInput.value);
         if(!id){linkStatus("That doesn't look like a WorldAnvil block link (…/block/1234567) or a D&D Wiki page (dandwiki.com/wiki/…).", true); return;}
         if(STATBLOCK_RELAY.includes("YOUR-NAME")){linkStatus("Set STATBLOCK_RELAY (just above the Paste Stat Block code in src/dmSite.js) to your Worker's address first.", true); return;}
@@ -2207,33 +2222,69 @@ function handlePasteStatBlock()
     };
 
     //A D&D Wiki creature page, read from the page the wiki shows (it works out HP, saves and skills itself)
-    let loadWiki = async (page) =>
+    //(from a link, or a search result: `button` is turned off while it loads, `say` shows how it went)
+    let loadWiki = async (page, button, say) =>
     {
-        linkBtn.disabled = true;
-        linkStatus("Loading from D&D Wiki…");
+        button.disabled = true;
+        say("Loading from D&D Wiki…");
 
         try
         {
-            let response = await fetch(`${IMPORT_RELAY}/dandwiki?page=${encodeURIComponent(page)}`);
+            let response = await fetch(`${STATBLOCK_RELAY}/dandwiki?page=${encodeURIComponent(page)}`);
             let data = await response.json().catch(() => ({}));
-            if(!response.ok || !data.html){throw new Error(data.error ?? `The import Worker answered ${response.status}.`);}
+            if(!response.ok || !data.html){throw new Error(data.error ?? `The stat block Worker answered ${response.status}.`);}
 
             let doc = new DOMParser().parseFromString(data.html, "text/html");
             let monster = dandwikiToParsed(doc, data.title ?? page);
-            if(!monster.name || (!monster.hp && !monster.ac)){linkStatus("Loaded, but that page doesn't have a creature stat block on it.", true); return;}
+            if(!monster.name || (!monster.hp && !monster.ac)){say("Loaded, but that page doesn't have a creature stat block on it.", true); return;}
             //Its picture comes through the same Worker, which only fetches pictures shown on that page
-            if(monster.image){monster.imageRelay = `${IMPORT_RELAY}/dandwiki?page=${encodeURIComponent(page)}&image=${encodeURIComponent(monster.image)}`;}
-            linkStatus(`Loaded ${data.title ?? page} from D&D Wiki.`);
+            if(monster.image){monster.imageRelay = `${STATBLOCK_RELAY}/dandwiki?page=${encodeURIComponent(page)}&image=${encodeURIComponent(monster.image)}`;}
+            say(`Loaded ${data.title ?? page} from D&D Wiki.`);
             show(monster, "Sorted. Check the details below, then save.");
         }
 
         catch(error)
         {
             console.error(error);
-            linkStatus(`Couldn't load it: ${error.message}`, true);
+            say(`Couldn't load it: ${error.message}`, true);
         }
 
-        finally{linkBtn.disabled = false;}
+        finally{button.disabled = false;}
+    };
+
+    let searchWiki = async () =>
+    {
+        let term = wikiInput.value.trim();
+        wikiResults.innerHTML = "";
+        if(term.length < 2){wikiStatus("Type at least 2 letters.", true); return;}
+
+        wikiBtn.disabled = true;
+        wikiStatus("Searching D&D Wiki…");
+
+        try
+        {
+            let response = await fetch(`${STATBLOCK_RELAY}/dandwiki/search?q=${encodeURIComponent(term)}`);
+            let data = await response.json().catch(() => ({}));
+            if(!response.ok || !Array.isArray(data.results)){throw new Error(data.error ?? `The stat block Worker answered ${response.status}.`);}
+            let list = data.results;
+            wikiStatus(list.length == 0 ? "No creatures found." : `${list.length} found${list.length == 30 ? " (first 30: add more letters to narrow it)" : ""}. Click one to load it.`);
+
+            for(let c of list)
+            {
+                let button = makeRowButton("", () => loadWiki(c.page, button, wikiStatus));
+                button.textContent = `${c.name} · D&D Wiki`;
+                button.classList.add("statResult");
+                wikiResults.appendChild(button);
+            }
+        }
+
+        catch(error)
+        {
+            console.error(error);
+            wikiStatus(`Couldn't search D&D Wiki: ${error.message}`, true);
+        }
+
+        finally{wikiBtn.disabled = false;}
     };
 
     let search = async () =>
@@ -2301,6 +2352,8 @@ function handlePasteStatBlock()
     linkInput.onkeydown = (e) => {if(e.key == "Enter"){loadLink();}};
     searchBtn.onclick = search;
     searchInput.onkeydown = (e) => {if(e.key == "Enter"){search();}};
+    wikiBtn.onclick = searchWiki;
+    wikiInput.onkeydown = (e) => {if(e.key == "Enter"){searchWiki();}};
 }
 
 /**
