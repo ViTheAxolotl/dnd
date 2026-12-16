@@ -25,7 +25,7 @@
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js'; 
 import { auth, database, toTitleCase, setDoc, dbRef, character, SPELL_SERVICE, mergeSpells, mergeAbilities } from './js/viMethods.js';
-import { setMode, setWholeDB, setWholeTO, setWholeSummons, setWholeBubbles, setWholeRulers } from './src/map.js';
+import { setMode, setWholeDB, setWholeTO, setWholeSummons, setWholeBubbles, setWholeRulers, loadTabs } from './src/map.js';
 import { setWholeInteractive, setWholeCharCont, setWholeQuests } from './js/mapControler.js';
 
 // Global stores, filled in by the listeners below. Other pages read them via window.top.parent.
@@ -61,19 +61,30 @@ onAuthStateChanged(auth, (user) =>
     }
 });
 
+// The tabs (Sheet, Notes, Skill Tree, DM...) read the data below, so they load once all of it
+// has arrived (map.js loadTabs), however long that takes. Just in case something never
+// answers, they load after 9 seconds anyway (how long they always used to wait).
+const tabsNeed = new Set(["chars", "map", "files", "customs", "actions", "spells"]);
+function arrived(part)
+{
+    tabsNeed.delete(part);
+    if(tabsNeed.size == 0){loadTabs();}
+}
+setTimeout(loadTabs, 9000);
+
 // Static rules data (actions, spells, preset rolls) loaded once from this site's src/ folder.
 fetch('src/actions.json').then(res => res.json()).then((json) =>
 {
     wholeActions = json;
     //Plus the abilities the Worker has added from Open5e (see findAbility in viMethods.js)
     return fetch(`${SPELL_SERVICE}/abilities`).then(res => res.ok ? res.json() : {}).then((extra) => mergeAbilities(wholeActions, extra)).catch(() => {});
-});
+}).catch(() => {}).finally(() => arrived("actions"));
 fetch('src/spells.json').then(res => res.json()).then((json) =>
 {
     wholeSpells = json;
     //Plus the spells the Worker has added from Open5e (see findSpell in viMethods.js)
     return fetch(`${SPELL_SERVICE}/spells`).then(res => res.ok ? res.json() : {}).then((extra) => mergeSpells(wholeSpells, extra)).catch(() => {});
-});
+}).catch(() => {}).finally(() => arrived("spells"));
 fetch('src/rolls.json').then(res => res.json()).then((json) => wholeRolls = json);
 
 // --- Real-time listeners: each one fires immediately with the current value, then on every change ---
@@ -82,6 +93,7 @@ onValue(filesRef, (snapshot) =>
 {
     const data = snapshot.val();
     imgs = data;
+    arrived("files");
 });
 
 const customsRef = dbRef('customImages/');
@@ -89,6 +101,7 @@ onValue(customsRef, (snapshot) =>
 {
     const data = snapshot.val();
     wholeCustom = data;
+    arrived("customs");
 });
 
 // The campaign layer (viMethods.js) already knows this login's character, so set it
@@ -103,6 +116,7 @@ onValue(currentMapRef, (snapshot) =>
     const data = snapshot.val();
     wholeDB = data ?? {};
     mapArrived = true;
+    arrived("map"); //(before drawing, so a drawing error can't hold the tabs back)
     if(charsArrived){setWholeDB(wholeDB);}
 });
 
@@ -111,6 +125,7 @@ onValue(charRef, (snapshot) =>
 {
     const data = snapshot.val();
     wholeChar = data;
+    arrived("chars"); //(before anything else here, so an error below can't hold the tabs back)
     // The DM (Vi) can ask everyone for a save/check; saveOrCheck holds which ability is being asked for.
     window.wholeRespone = data?.["Vi"]?.["responses"] ?? {};
     window.saveOrCheck = window.wholeRespone["ability"];

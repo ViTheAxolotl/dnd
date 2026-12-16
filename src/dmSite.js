@@ -21,10 +21,9 @@
  * All data comes from the dashboard through window.top.parent (filled by parent.js).
  */
 
-import { ref, onValue, get } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
 import { openSkillTreeManager } from './skillTreeManage.js';
 import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
@@ -154,7 +153,7 @@ function refreshAndRun(methodName)
  */
 function getUser()
 {
-    if(auth.currentUser == undefined){alert("Wrong Credentails!!!"); location.reload();}
+    if(!signedIn){alert("Wrong Credentails!!!"); location.reload();}
     else{user = login;}
     if(user != DM_LOGIN){alert("Wrong Credentails!!!"); location.reload();}
 }
@@ -1037,8 +1036,7 @@ function updateMap()
 function listSelect()
 {
     let collectionNames = [];
-    const tempRef = dbRef(`lists/`);
-    onValue(tempRef, (snapshot) => 
+    watch(`lists/`, (snapshot) => 
     {
         const data = snapshot.val();
         for(let point of Object.keys(data))
@@ -1204,8 +1202,7 @@ function loadMap()
     cName = selectNames[selectNames.selectedIndex].value;
     emptyCollection("currentMap");
 
-    const tempRef = dbRef(`${cName}/`);
-    onValue(tempRef, (snapshot) => 
+    watch(`${cName}/`, (snapshot) => 
     {
         const data = snapshot.val();
         window.top.parent.wholeDB = data;
@@ -1920,17 +1917,17 @@ let loginsData = {};         //logins: Login -> true, "disabled" (can't sign in)
 let openLoginPanel = null;   //{name, kind} of the Password/Delete panel open on the Campaigns screen
 let livePlayers = {};        //campaigns/<live>/players: Login -> character
 
-onValue(dbRef("campaignList"), (snapshot) =>
+watch("campaignList", (snapshot) =>
 {
     campaignListData = snapshot.val() ?? {};
     refreshCampaignScreen();
     let deskLine = document.getElementById("dmCampaign"); //The desk's heading names the campaign that's running
     if(deskLine && campaign){deskLine.textContent = `Campaign: ${campaignName(campaign)}`;}
 });
-onValue(dbRef("logins"), (snapshot) => {loginsData = snapshot.val() ?? {}; refreshCampaignScreen();});
-onValue(dbRef(`campaigns/${campaign}/players`), (snapshot) => {livePlayers = snapshot.val() ?? {}; refreshCampaignScreen();});
+watch("logins", (snapshot) => {loginsData = snapshot.val() ?? {}; refreshCampaignScreen();});
+watch(`campaigns/${campaign}/players`, (snapshot) => {livePlayers = snapshot.val() ?? {}; refreshCampaignScreen();});
 let liveOwned = {};          //campaigns/<live>/characters: Login -> {character: true}, every character each login has here (backups too)
-onValue(dbRef(`campaigns/${campaign}/characters`), (snapshot) => {liveOwned = snapshot.val() ?? {}; refreshCampaignScreen();});
+watch(`campaigns/${campaign}/characters`, (snapshot) => {liveOwned = snapshot.val() ?? {}; refreshCampaignScreen();});
 
 /** A campaign's display name. */
 function campaignName(id)
@@ -2797,7 +2794,7 @@ function skillTreeSection()
     let note = document.createElement("p");
     note.classList = "campaignNote";
     note.textContent = "Checking…";
-    get(ref(database, `campaigns/${campaign}/skillTree/name`)).then((snap) =>
+    readOnce(`campaigns/${campaign}/skillTree/name`).then((snap) =>
     {
         note.innerHTML = (snap.val() ? `${campaignName(campaign)} uses its own copy of <b>${snap.val()}</b>.` : `${campaignName(campaign)} has no skill tree yet: players don't see the Skill Tree tab.`) + " Each player's tree is under their <b>Skill Tree</b> button above.";
     }).catch(() => {note.textContent = "";});
@@ -3021,7 +3018,7 @@ const PASSWORD_RELAY = "https://password-reset.vitheaxolotl.workers.dev";
 /** Sends a job (reset, disable or create) to the logins Worker, proving it's the DM with Vi's Firebase sign-in. */
 async function accountWorker(job, body)
 {
-    let token = await auth.currentUser?.getIdToken();
+    let token = await (await authReady)?.getIdToken();
     if(!token){throw {code : "Not signed in. Log in as Vi again."};}
 
     let response;
@@ -3090,7 +3087,7 @@ async function createCampaign(name, status)
     for(let n = 2; campaignListData[id] || id == campaign; n++){id = `${base}${n}`;}
 
     status(`Creating ${name}…`);
-    let source = (await get(dbRef(""))).val() ?? {};
+    let source = (await readOnce("")).val() ?? {};
     let startingMap = source["startingMap"] ?? {"map" : "grid"};
     let currentMap = JSON.parse(JSON.stringify(startingMap));
     let playerChar = {};

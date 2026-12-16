@@ -15,9 +15,7 @@
  */
 
 "use strict"
-import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, reload, placeBefore, dbRef, character, submitOnEnter } from '../js/viMethods.js';
+import { toTitleCase, setDoc, deleteDoc, reload, placeBefore, character, submitOnEnter, watch } from '../js/viMethods.js';
 import { richEditor, richHtml } from '../js/richText.js';
 
 let wholeNotes = {};
@@ -45,12 +43,12 @@ function visibleNotes()
 
 // Once we know who is logged in, listen to their notes. Only the first read builds the
 // page, so a save from another device doesn't wipe out edits in progress.
-onAuthStateChanged(auth, (user) => 
+// (viMethods.js already knows who is logged in.)
 {
     player = character; //This login's character in the live campaign
     
-    notesRef = dbRef(`playerChar/${player}/notes`);
-    onValue(notesRef, (snapshot) => 
+    notesRef = `playerChar/${player}/notes`;
+    watch(notesRef, (snapshot) => 
     {
         const data = snapshot.val();
         wholeNotes = data;
@@ -62,7 +60,7 @@ onAuthStateChanged(auth, (user) =>
             isFirstRead = false;
         }
     });
-});
+}
 
 /**
  * Leftover from an older version; looks up a button but does nothing with it.

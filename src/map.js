@@ -105,9 +105,8 @@ export function setWholeBubbles(data)
 }
 
 /**
- * Starts the bubble animation timer, hooks up the help button, and loads each tab's iframe
- * 9 seconds after the page opens (so the map loads first). Each iframe's page name is
- * stored as its first class (class="stats.html"). Right-click menus are blocked on them.
+ * Starts the bubble animation timer and hooks up the help button. Right-click menus are
+ * blocked on the tabs' iframes; parent.js loads them (loadTabs) once its data is in.
  */
 function init()
 {
@@ -124,15 +123,29 @@ function init()
     for(let iFrame of iFrames)
     {
         iFrame.oncontextmenu = function(e) {e.preventDefault(); return false;}
-        wait(9, function() {iFrame.src = iFrame.classList[0];});
     }
- 
-    wait(13, function(){hideSkill()});
+}
+
+let tabsLoaded = false;
+/**
+ * parent.js calls this once the data the tabs read has arrived: loads each tab's iframe.
+ * Each iframe's page name is stored as its first class (class="stats.html"). The tabs read
+ * their data from parent.js and borrow its database connection (see viMethods.js).
+ */
+export function loadTabs()
+{
+    if(tabsLoaded){return;}
+    tabsLoaded = true;
+    for(let iFrame of document.getElementsByTagName("iframe"))
+    {
+        if(!iFrame.getAttribute("src") && iFrame.classList[0]){iFrame.src = iFrame.classList[0];}
+    }
+    hideSkill();
 }
 
 /**
  * The Skill Tree tab has to be visible while it loads (its image map needs real sizes).
- * Once skillTree.js reports it has loaded, hide the tab again; otherwise check every 3s.
+ * Once skillTree.js reports it has loaded, hide the tab again; otherwise check again shortly.
  */
 function hideSkill()
 {
@@ -146,7 +159,7 @@ function hideSkill()
 
     else
     {
-        wait(3, function(){hideSkill();});
+        wait(0.5, function(){hideSkill();});
     }
 }
 

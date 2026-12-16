@@ -15,9 +15,7 @@
  */
 
 "use strict";
-import { onValue, ref, update, get } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { auth, database, setDoc, dbRef, dbPath, character, login, DM_LOGIN } from '../js/viMethods.js';
+import { setDoc, dbPath, character, login, DM_LOGIN, signedIn, watch, readOnce, writeMany } from '../js/viMethods.js';
 import { richHtml, richToPlain } from './richText.js';
 import * as core from './skillTreeCore.js';
 
@@ -43,9 +41,10 @@ async function loadActions()
     sync();
 }
 
-onAuthStateChanged(auth, async (user) =>
+//The login is already known (viMethods.js); inside the dashboard its data comes through the dashboard's connection
+(async () =>
 {
-    if(!user)
+    if(!signedIn)
     {
         alert("You need to login before using this resource. Click Ok and be redirected");
         window.location.href = "loginPage.html?skillTree.html";
@@ -58,17 +57,17 @@ onAuthStateChanged(auth, async (user) =>
     //The DM controlling a player character's token sees and edits that character's tree
     if(login == DM_LOGIN)
     {
-        let token = (await get(dbRef(`playerChar/${DM_LOGIN}/currentToken`))).val();
-        if(token && token != DM_LOGIN && (await get(dbRef(`playerChar/${token}/stats`))).exists())
+        let token = (await readOnce(`playerChar/${DM_LOGIN}/currentToken`)).val();
+        if(token && token != DM_LOGIN && (await readOnce(`playerChar/${token}/stats`)).exists())
         {
             player = token;
             dmControl = true;
         }
     }
 
-    onValue(dbRef("skillTree"), (snapshot) => {tree = snapshot.val(); loaded.tree = true; render(); sync();});
-    onValue(dbRef(`playerChar/${player}`), (snapshot) => {me = snapshot.val() ?? {}; loaded.me = true; render(); sync();});
-});
+    watch("skillTree", (snapshot) => {tree = snapshot.val(); loaded.tree = true; render(); sync();});
+    watch(`playerChar/${player}`, (snapshot) => {me = snapshot.val() ?? {}; loaded.me = true; render(); sync();});
+})();
 
 function showMessage(text)
 {
@@ -150,7 +149,7 @@ async function sync()
     syncing = true;
     try
     {
-        await update(ref(database), changes);
+        await writeMany(changes);
         //The Sheet tab only reads the character when it opens: reload it to show the new numbers
         if(writes.some((w) => w.path.includes("/stats/") || w.path.endsWith("/skillBonus")))
         {

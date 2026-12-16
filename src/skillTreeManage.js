@@ -22,16 +22,15 @@
  */
 
 "use strict";
-import { ref, get, onValue, update } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
-import { database, storage } from '../js/viMethods.js';
+import { storage, readOnce, watch, writeMany } from '../js/viMethods.js';
 import { richEditor, richToPlain } from '../js/richText.js';
 import { fullScreenButton } from '../js/fullScreen.js';
 import * as core from '../js/skillTreeCore.js';
 
-const db = (path) => ref(database, path);
-const write = (changes) => update(ref(database), changes); //Absolute paths, all at once
+//Paths here are full database paths (campaigns/..., skillTemplates/...): through the dashboard's connection when there is one
+const write = (changes) => writeMany(changes); //All at once
 const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
 //Empty lists count as nothing (Firebase drops them too), so opening a skill doesn't look like a change
 const stable = (tree) => JSON.stringify(tree ?? null, (k, v) => v && typeof v == "object" && !Array.isArray(v) && Object.keys(v).length == 0 ? undefined : v);
@@ -75,8 +74,8 @@ class Manager
     async start()
     {
         this.build();
-        this.templates = (await get(db("skillTemplates"))).val() ?? {};
-        onValue(db("skillTemplates"), (snap) => {this.templates = snap.val() ?? {}; this.drawTargets(); this.drawTemplateTools();});
+        this.templates = (await readOnce("skillTemplates")).val() ?? {};
+        watch("skillTemplates", (snap) => {this.templates = snap.val() ?? {}; this.drawTargets(); this.drawTemplateTools();});
         this.loadActions();
         if(this.mode == "templates"){this.target.id = Object.keys(this.templates).sort((a, b) => this.templateName(a).localeCompare(this.templateName(b)))[0] ?? null;}
         await this.open(this.target);
@@ -230,14 +229,14 @@ class Manager
         this.say("");
         if(target.kind == "campaign")
         {
-            let [treeSnap, charsSnap] = await Promise.all([get(db(`campaigns/${target.id}/skillTree`)), get(db(`campaigns/${target.id}/playerChar`))]);
+            let [treeSnap, charsSnap] = await Promise.all([readOnce(`campaigns/${target.id}/skillTree`), readOnce(`campaigns/${target.id}/playerChar`)]);
             this.tree = treeSnap.val();
             this.chars = {};
             for(let [key, data] of Object.entries(charsSnap.val() ?? {})){if(key != "null" && data && typeof data == "object" && data.stats){this.chars[key] = data;}}
         }
         else
         {
-            this.tree = target.id ? clone(this.templates[target.id] ?? (await get(db(`skillTemplates/${target.id}`))).val()) : null;
+            this.tree = target.id ? clone(this.templates[target.id] ?? (await readOnce(`skillTemplates/${target.id}`)).val()) : null;
             this.chars = {};
         }
         if(this.tree){this.tree.nodes ??= {}; this.tree.links ??= {}; this.tree.meter ??= {name: "", stat: ""};}
@@ -285,10 +284,10 @@ class Manager
     {
         let c = campaignId ?? (this.target.kind == "campaign" ? this.target.id : null);
         if(!c){return 0;}
-        let saved = (await get(db(`campaigns/${c}/skillTree`))).val();
+        let saved = (await readOnce(`campaigns/${c}/skillTree`)).val();
         if(!saved?.nodes){return 0;}
-        let fresh = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
-        let mapNow = (await get(db(`campaigns/${c}/currentMap`))).val() ?? {};
+        let fresh = (await readOnce(`campaigns/${c}/playerChar`)).val() ?? {};
+        let mapNow = (await readOnce(`campaigns/${c}/currentMap`)).val() ?? {};
         let changed = 0;
 
         for(let [key, data] of Object.entries(fresh))
@@ -311,7 +310,7 @@ class Manager
         }
         if(this.target.kind == "campaign" && this.target.id == c)
         {
-            let fresher = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
+            let fresher = (await readOnce(`campaigns/${c}/playerChar`)).val() ?? {};
             for(let key of Object.keys(this.chars)){if(fresher[key]){this.chars[key] = fresher[key];}}
         }
         return changed;
@@ -369,7 +368,7 @@ class Manager
     {
         let template = this.templates[templateId];
         if(!template){return;}
-        let current = (await get(db(`campaigns/${campaignId}/skillTree`))).val();
+        let current = (await readOnce(`campaigns/${campaignId}/skillTree`)).val();
         if(current?.nodes && !confirm(`Replace ${this.campaignName(campaignId)}'s tree with the ${template.name} template? Characters keep their unique skills and unlocks where the skills still exist.`)){return;}
         if(this.target.kind == "campaign" && this.target.id == campaignId && this.dirty && !confirm("Your unsaved changes to this tree will be lost. Go on?")){return;}
 
@@ -408,7 +407,7 @@ class Manager
             let old = await (await fetch("src/skillTree.json")).json();
             let tree = core.treeFromOld(old, this.actions);
             tree.templateFrom = "infused";
-            let fresh = (await get(db(`campaigns/${c}/playerChar`))).val() ?? {};
+            let fresh = (await readOnce(`campaigns/${c}/playerChar`)).val() ?? {};
 
             //Each character first (so their pages never see the tree without these)
             let changes = {};

@@ -8,15 +8,12 @@
  */
 
 "use strict";
-import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, dbRef } from '../js/viMethods.js';
+import { toTitleCase, setDoc, deleteDoc, returnHpImage, watch } from '../js/viMethods.js';
 
 let display = document.getElementById("siteList");
 let wholeDisplay = {};
 
-const displayRef = dbRef('display/');
-onValue(displayRef, (snapshot) => 
+watch('display/', (snapshot) => 
 {
     const data = snapshot.val();
     wholeDisplay = data;

@@ -19,7 +19,7 @@
 
 "use strict";
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
-import { getDatabase, ref, set, get, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
+import { getDatabase, ref, set, get, onValue, update } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { getStorage, uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import { descriptionHtml } from './spellText.js';
@@ -40,8 +40,33 @@ export const firebaseConfig =
 });
 const firebaseApp = initializeApp(firebaseConfig); //Connects to database
 
-export let auth = getAuth(); //Logs into accounts
-export let database = getDatabase(); //Sets up connection
+/* ------------------------------------------------------------------------------------ *
+ *  One database connection per dashboard                                               *
+ *  The dashboard (index.html) opens the only database connection. Once it knows the    *
+ *  campaign and login it puts window.viHost on itself (see the end of the login        *
+ *  lookup below). A page shown in one of its tabs (Sheet, Notes, Skill Tree, DM...)     *
+ *  finds that and borrows it: no connection of its own, no second campaign lookup.     *
+ *  Its reads and listeners are served from the data the dashboard already has.         *
+ *  Use watch / readOnce / writeMany / setDoc / deleteDoc for database work, so a page  *
+ *  works the same inside the dashboard or opened on its own.                           *
+ * ------------------------------------------------------------------------------------ */
+const host = (() =>
+{
+    try
+    {
+        if(window.top === window){return null;}
+        if(new URLSearchParams(location.search).has("campaign")){return null;} //Opened for a chosen campaign: look it up itself
+        return window.top.viHost ?? null;
+    }
+    catch(error){return null;} //Not our page around it
+})();
+/** True when this page borrows the dashboard's database connection. */
+export const sharesConnection = host != null;
+
+export let auth = getAuth(); //Logs into accounts (no lasting connection; storage uploads need it)
+/** A promise of the Firebase user once the login has been restored (auth.currentUser can still be empty before that). */
+export const authReady = new Promise((resolve) => {const stop = onAuthStateChanged(auth, (user) => {stop(); resolve(user);});});
+export let database = host ? host.database : getDatabase(); //Sets up connection (or borrows the dashboard's)
 export let storage = getStorage(firebaseApp);
 export let quickAction = false;
 
@@ -99,6 +124,39 @@ export function dbRef(path)
     return ref(database, dbPath(path));
 }
 
+// Listeners this page added on the dashboard's connection: removed when the page goes away,
+// so a reloaded tab doesn't leave the dashboard calling into a page that's gone.
+const borrowedListeners = [];
+if(host){window.addEventListener("pagehide", () => {for(let stop of borrowedListeners.splice(0)){try{stop();}catch(error){}}});}
+
+/**
+ * Calls fun(snapshot) with the value at a site path now and on every change (onValue).
+ * Returns a function that stops listening.
+ */
+export function watch(path, fun)
+{
+    if(!host){return onValue(dbRef(path), fun);}
+    let stop = host.watch(dbPath(path), fun);
+    borrowedListeners.push(stop);
+    return stop;
+}
+
+/**
+ * Reads a site path once: a promise of its snapshot (get).
+ */
+export function readOnce(path)
+{
+    return host ? host.read(dbPath(path)) : get(dbRef(path));
+}
+
+/**
+ * Saves several values at once. Keys are full database paths (use dbPath on site paths).
+ */
+export function writeMany(changes)
+{
+    return host ? host.update(changes) : update(ref(database), changes);
+}
+
 /**
  * The login name from a Firebase user ("Ben@ForgottenRealms.com" -> "Ben").
  */
@@ -116,15 +174,31 @@ export function holdCampaignReload()
     window.campaignReloadHeld = true;
 }
 
-// Wait for Firebase to restore the login, then look up the live campaign and this
+/** True once a login is known (pages that need one send everyone else to the login page). */
+export let signedIn = false;
+
+// Inside the dashboard: take the campaign and login it already looked up.
+if(host)
+{
+    signedIn = true;
+    login = host.login;
+    campaign = host.campaign;
+    campaignPlayers = host.campaignPlayers;
+    character = host.character;
+    window.campaign = campaign;
+    window.login = login;
+}
+
+// Otherwise wait for Firebase to restore the login, then look up the live campaign and this
 // login's character in it. Every script that imports this file waits for this.
-const signedInUser = await new Promise((resolve) =>
+const signedInUser = host ? null : await new Promise((resolve) =>
 {
     const stop = onAuthStateChanged(auth, (user) => {stop(); resolve(user);});
 });
 
 if(signedInUser)
 {
+    signedIn = true;
     login = loginName(signedInUser);
 
     try
@@ -192,6 +266,20 @@ if(signedInUser)
         {
             location.href = "selection.html";
         }
+    }
+
+    // Lend this connection to the pages in this page's tabs (see "One database connection" above).
+    // These run here, on this page's connection, whichever page calls them.
+    if(window.top === window)
+    {
+        window.viHost =
+        {
+            database, login, campaign, campaignPlayers, character,
+            watch: (path, fun) => onValue(ref(database, path), fun),
+            read: (path) => get(ref(database, path)),
+            write: (path, value) => set(ref(database, path), value),
+            update: (changes) => update(ref(database), changes)
+        };
     }
 }
 // Which ability score each skill uses (e.g. stealth -> Dexterity). Used when working out skill bonuses.
@@ -396,7 +484,7 @@ export function createCard(title, text, location)
  */
 export function setDoc(path, toChange)
 {
-    return set(dbRef(path), toChange); 
+    return host ? host.write(dbPath(path), toChange) : set(dbRef(path), toChange); 
 }
 
 /**
@@ -404,7 +492,7 @@ export function setDoc(path, toChange)
  */
 export function deleteDoc(path)
 {
-    return set(dbRef(path), null);
+    return host ? host.write(dbPath(path), null) : set(dbRef(path), null);
 }
 
 /**
