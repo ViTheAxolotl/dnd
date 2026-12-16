@@ -2534,9 +2534,19 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 .popupSpell .cardList li { text-indent: 0; margin: 3px 0; padding-left: .3em; color: var(--ink); line-height: 1.6; }
 
 /* Paste Stat Block preview: the monster's own picture, offered as its token picture */
-#statPastePreview .statPicture { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 10px; cursor: pointer; }
-#statPastePreview .statPicture img { width: 73px; height: 73px; object-fit: cover; border-radius: 50%; border: 2px solid var(--brass-dim, #8a6d3b); }
-#statPastePreview .statPicture input { width: 20px; height: 20px; }
+/* Import Token's token choices: a preview (picture under its border ring), then the picture and border pickers */
+#statPastePreview .statToken { margin: 0 0 12px; }
+#statPastePreview .statTokenRow { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; }
+#statPastePreview .statTokenLook { position: relative; width: 80px; height: 80px; flex: none; }
+#statPastePreview .statTokenLook img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#statPastePreview .statTokenPic { object-fit: cover; border-radius: 50%; }
+#statPastePreview .statTokenRing:not([src]), #statPastePreview .statTokenRing[src=""] { display: none; }
+#statPastePreview .statTokenChoices { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+#statPastePreview .statPickLine { display: flex; align-items: center; gap: 8px; }
+#statPastePreview .statPickLine span { min-width: 4.5em; text-align: right; }
+#statPastePreview .statPickLine .pickerBtn { margin: 0 !important; }
+#statPastePreview .statFound { display: flex; align-items: center; gap: 6px; cursor: pointer; margin: 0; }
+#statPastePreview .statFound input { width: 20px; height: 20px; }
 
 /* DM Site token lists (Remove Token, Preset Tokens, Summons): the token's id on the left, next to its picture
    (which sits in the row's left padding), and its buttons centred on the same line. The id and an empty

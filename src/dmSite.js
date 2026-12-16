@@ -2132,8 +2132,9 @@ function handlePasteStatBlock()
 
         try
         {
-            //The monster's own picture (from WorldAnvil / Open5e) if there is one and it's ticked, else the generic ally
-            let picture = allyTokenKey(window.top.parent.imgs?.["tokens"]);
+            //The monster's own picture (from WorldAnvil / Open5e / D&D Wiki) if there is one and it's ticked,
+            //else the picture chosen under Token (the generic ally to start with)
+            let picture = document.getElementById("statPictureKey")?.value || allyTokenKey(window.top.parent.imgs?.["tokens"]);
             let pictureNote = "";
             if(parsed.image && document.getElementById("statUsePicture")?.checked)
             {
@@ -2146,11 +2147,12 @@ function handlePasteStatBlock()
                 catch(error)
                 {
                     console.error(error);
-                    pictureNote = `Couldn't get its picture (${error.message}), so it uses the generic one.`;
+                    pictureNote = `Couldn't get its picture (${error.message}), so it uses <b>${picture}</b>.`;
                 }
             }
 
             let token = statBlockToPreset(parsed, picture);
+            token.border = document.getElementById("statBorder")?.value || "red";
             let list = window.top.parent.wholePre ?? {};
             let base = camelKey(parsed.name, "monster");
             let id = base;
@@ -2469,17 +2471,66 @@ function drawStatPreview(panel, p)
     title.textContent = `${p.name}${p.cr ? ` (CR ${p.cr})` : ""}`;
     panel.appendChild(title);
 
-    if(p.image) //Its own picture: offered as the token picture
+    // --- The token: a preview, then its picture and border. The picture it found (if any) is
+    // ticked to start with; picking another picture unticks it. The border starts red.
+    let imgs = window.top.parent.imgs ?? {};
+    let tokenBox = make("div", {className: "statToken"});
+    let tokenRow = make("div", {className: "statTokenRow"});
+    let look = make("div", {className: "statTokenLook"});
+    let pic = make("img", {className: "statTokenPic", alt: p.name});
+    let ring = make("img", {className: "statTokenRing", alt: ""});
+    look.appendChild(pic);
+    look.appendChild(ring);
+    tokenRow.appendChild(look);
+    let choices = make("div", {className: "statTokenChoices"});
+    tokenRow.appendChild(choices);
+    tokenBox.appendChild(tokenRow);
+
+    let pictureKey = make("input", {type: "hidden", id: "statPictureKey"});
+    let borderKey = make("input", {type: "hidden", id: "statBorder"});
+    tokenBox.appendChild(pictureKey);
+    tokenBox.appendChild(borderKey);
+
+    let found = null; //The "use the picture it found" tick box
+    let ready = false;
+    let showPicture = () => {pic.src = found?.checked ? p.image : (imgs["tokens"]?.[pictureKey.value] ?? "");};
+
+    if(p.image)
     {
-        let box = make("label", {className: "statPicture"});
-        let picture = make("img", {src: p.image, alt: p.name});
-        picture.onerror = () => {box.remove();}; //Link that doesn't load: no offer
-        let tick = make("input", {type: "checkbox", id: "statUsePicture", checked: true});
-        box.appendChild(picture);
-        box.appendChild(tick);
-        box.appendChild(document.createTextNode(" Use this picture for the token"));
-        panel.appendChild(box);
+        let line = make("label", {className: "statFound"});
+        found = make("input", {type: "checkbox", id: "statUsePicture", checked: true});
+        found.onchange = showPicture;
+        line.appendChild(found);
+        line.appendChild(document.createTextNode(" Use the picture it found"));
+        choices.appendChild(line);
+        let test = new Image(); //A link that doesn't load: drop the offer and use a picture of yours
+        test.onerror = () => {line.remove(); found.checked = false; found = null; showPicture();};
+        test.src = p.image;
     }
+
+    let pickLine = (label, picker) =>
+    {
+        let line = make("div", {className: "statPickLine"});
+        line.appendChild(make("span", {textContent: label}));
+        line.appendChild(picker.button);
+        choices.appendChild(line);
+        tokenBox.appendChild(picker.panel);
+    };
+
+    let picturePicker = makeImagePicker("statPicture", "tokens", pictureKey, {preview: false, onPick: () =>
+    {
+        if(ready && found){found.checked = false;} //Picking one of yours means using it
+        showPicture();
+    }});
+    let borderPicker = makeImagePicker("statBorder", "borders", borderKey, {preview: false, onPick: (key, url) => {ring.src = url ?? "";}});
+    pickLine("Picture:", picturePicker);
+    pickLine("Border:", borderPicker);
+
+    picturePicker.setValue(allyTokenKey(imgs["tokens"]));
+    borderPicker.setValue(imgs["borders"]?.["red"] ? "red" : "invisible");
+    ready = true;
+    showPicture();
+    panel.appendChild(tokenBox);
 
     // --- Simple fields: label + box ---
     let grid = make("div", {className: "statGrid"});
