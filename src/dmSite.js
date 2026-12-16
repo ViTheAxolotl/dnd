@@ -2013,12 +2013,12 @@ function handlePasteStatBlock()
     let linkStatus = campaignStatus(linkSection);
     screen.appendChild(linkSection);
 
-    // --- Search Open5e (the standard 5e monsters) ---
-    let searchSection = campaignSection("Search Open5e (standard 5e monsters)");
+    // --- One search: Open5e (the standard 5e monsters) and D&D Wiki (homebrew, through the stat block Worker) ---
+    let searchSection = campaignSection("Search Open5e and D&D Wiki");
     let searchLine = document.createElement("div");
     searchLine.classList = "campaignLine";
     let searchInput = document.createElement("input");
-    searchInput.placeholder = "e.g. owlbear";
+    searchInput.placeholder = "e.g. owlbear or watcher";
     searchInput.id = "statSearchInput";
     let searchBtn = makeRowButton("Search");
     searchLine.appendChild(searchInput);
@@ -2029,23 +2029,6 @@ function handlePasteStatBlock()
     searchSection.appendChild(results);
     let searchStatus = campaignStatus(searchSection);
     screen.appendChild(searchSection);
-
-    // --- Search D&D Wiki (homebrew creatures, through the stat block Worker) ---
-    let wikiSection = campaignSection("Search D&D Wiki (homebrew creatures)");
-    let wikiLine = document.createElement("div");
-    wikiLine.classList = "campaignLine";
-    let wikiInput = document.createElement("input");
-    wikiInput.placeholder = "e.g. watcher";
-    wikiInput.id = "statWikiInput";
-    let wikiBtn = makeRowButton("Search");
-    wikiLine.appendChild(wikiInput);
-    wikiLine.appendChild(wikiBtn);
-    wikiSection.appendChild(wikiLine);
-    let wikiResults = document.createElement("div");
-    wikiResults.id = "statWikiResults";
-    wikiSection.appendChild(wikiResults);
-    let wikiStatus = campaignStatus(wikiSection);
-    screen.appendChild(wikiSection);
 
     let section = campaignSection("Or paste a stat block");
     let box = document.createElement("textarea");
@@ -2254,41 +2237,8 @@ function handlePasteStatBlock()
         finally{button.disabled = false;}
     };
 
-    let searchWiki = async () =>
-    {
-        let term = wikiInput.value.trim();
-        wikiResults.innerHTML = "";
-        if(term.length < 2){wikiStatus("Type at least 2 letters.", true); return;}
-
-        wikiBtn.disabled = true;
-        wikiStatus("Searching D&D Wiki…");
-
-        try
-        {
-            let response = await fetch(`${STATBLOCK_RELAY}/dandwiki/search?q=${encodeURIComponent(term)}`);
-            let data = await response.json().catch(() => ({}));
-            if(!response.ok || !Array.isArray(data.results)){throw new Error(data.error ?? `The stat block Worker answered ${response.status}.`);}
-            let list = data.results;
-            wikiStatus(list.length == 0 ? "No creatures found." : `${list.length} found${list.length == 30 ? " (first 30: add more letters to narrow it)" : ""}. Click one to load it.`);
-
-            for(let c of list)
-            {
-                let button = makeRowButton("", () => loadWiki(c.page, button, wikiStatus));
-                button.textContent = `${c.name} · D&D Wiki`;
-                button.classList.add("statResult");
-                wikiResults.appendChild(button);
-            }
-        }
-
-        catch(error)
-        {
-            console.error(error);
-            wikiStatus(`Couldn't search D&D Wiki: ${error.message}`, true);
-        }
-
-        finally{wikiBtn.disabled = false;}
-    };
-
+    //Both sites at once; each group of results shows as soon as all are in. One site failing
+    //still shows the other's results, with a note.
     let search = async () =>
     {
         let term = searchInput.value.trim();
@@ -2296,34 +2246,55 @@ function handlePasteStatBlock()
         if(term.length < 2){searchStatus("Type at least 2 letters.", true); return;}
 
         searchBtn.disabled = true;
-        searchStatus("Searching…");
+        searchStatus("Searching Open5e and D&D Wiki…");
 
-        try
+        let fromOpen5e = fetch(`${OPEN5E}?name__icontains=${encodeURIComponent(term)}&limit=25&fields=key,name,challenge_rating,document`).then(async (response) =>
         {
-            let response = await fetch(`${OPEN5E}?name__icontains=${encodeURIComponent(term)}&limit=25&fields=key,name,challenge_rating,document`);
             if(!response.ok){throw new Error(`Open5e answered ${response.status}.`);}
-            let list = (await response.json())?.results ?? [];
-            searchStatus(list.length == 0 ? "Nothing found." : `${list.length} found${list.length == 25 ? " (first 25: add more letters to narrow it)" : ""}. Click one to load it.`);
+            return (await response.json())?.results ?? [];
+        });
+        let fromWiki = fetch(`${STATBLOCK_RELAY}/dandwiki/search?q=${encodeURIComponent(term)}`).then(async (response) =>
+        {
+            let data = await response.json().catch(() => ({}));
+            if(!response.ok || !Array.isArray(data.results)){throw new Error(data.error ?? `The stat block Worker answered ${response.status}.`);}
+            return data.results;
+        });
+        let [open5e, wiki] = await Promise.allSettled([fromOpen5e, fromWiki]);
 
+        //A heading and its buttons, for one site
+        let group = (heading, list, label, load) =>
+        {
+            if(list.length == 0){return;}
+            results.appendChild(Object.assign(document.createElement("p"), {className: "statResultHeading", textContent: heading}));
+            let row = document.createElement("div");
+            row.classList = "statResultList";
             for(let c of list)
             {
-                let cr = c.challenge_rating;
-                let crLabel = cr == 0.125 ? "1/8" : cr == 0.25 ? "1/4" : cr == 0.5 ? "1/2" : cr;
-                let source = c.document?.display_name ?? c.document?.name ?? "";
-                let button = makeRowButton("", () => loadCreature(c.key, button));
-                button.textContent = `${c.name} · CR ${crLabel ?? "?"}${source ? ` · ${source}` : ""}`;
+                let button = makeRowButton("", () => load(c, button));
+                button.textContent = label(c);
                 button.classList.add("statResult");
-                results.appendChild(button);
+                row.appendChild(button);
             }
-        }
+            results.appendChild(row);
+        };
 
-        catch(error)
+        let crText = (cr) => cr == 0.125 ? "1/8" : cr == 0.25 ? "1/4" : cr == 0.5 ? "1/2" : cr;
+        let o = open5e.status == "fulfilled" ? open5e.value : [];
+        let w = wiki.status == "fulfilled" ? wiki.value : [];
+        group(`Open5e (standard 5e): ${o.length}${o.length == 25 ? " (the first 25)" : ""}`, o, (c) =>
         {
-            console.error(error);
-            searchStatus(`Couldn't search Open5e: ${error.message}`, true);
-        }
+            let source = c.document?.display_name ?? c.document?.name ?? "";
+            return `${c.name} · CR ${crText(c.challenge_rating) ?? "?"}${source ? ` · ${source}` : ""}`;
+        }, (c, button) => loadCreature(c.key, button));
+        group(`D&D Wiki (homebrew): ${w.length}${w.length == 30 ? " (the first 30)" : ""}`, w, (c) => c.name, (c, button) => loadWiki(c.page, button, searchStatus));
 
-        finally{searchBtn.disabled = false;}
+        let notes = [];
+        if(open5e.status == "rejected"){console.error(open5e.reason); notes.push(`Couldn't search Open5e: ${open5e.reason?.message ?? open5e.reason}`);}
+        if(wiki.status == "rejected"){console.error(wiki.reason); notes.push(`Couldn't search D&D Wiki: ${wiki.reason?.message ?? wiki.reason}`);}
+        let count = o.length + w.length;
+        let summary = count == 0 ? (notes.length == 2 ? "" : "Nothing found.") : `${count} found${o.length == 25 || w.length == 30 ? " (add more letters to narrow it)" : ""}. Click one to load it.`;
+        searchStatus([summary, ...notes].filter(Boolean).join(" "), notes.length > 0 && count == 0);
+        searchBtn.disabled = false;
     };
 
     let loadCreature = async (key, button) =>
@@ -2354,8 +2325,6 @@ function handlePasteStatBlock()
     linkInput.onkeydown = (e) => {if(e.key == "Enter"){loadLink();}};
     searchBtn.onclick = search;
     searchInput.onkeydown = (e) => {if(e.key == "Enter"){search();}};
-    wikiBtn.onclick = searchWiki;
-    wikiInput.onkeydown = (e) => {if(e.key == "Enter"){searchWiki();}};
 }
 
 /**
