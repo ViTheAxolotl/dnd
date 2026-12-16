@@ -23,6 +23,9 @@ import { updatePassword, signOut } from 'https://www.gstatic.com/firebasejs/9.15
 import { toTitleCase, auth, database, setDoc, deleteDoc, login, character, campaign, DM_LOGIN, holdCampaignReload, blankCharacter, sampleStats, isValidKey, submitOnEnter } from './viMethods.js';
 import { runImport, saveImport } from './sheetImport.js';
 
+/** What else an import keeps on this site (shown in its preview). */
+const DND_KEPT = "the skill tree (its bonuses are added on top), notes, favorites and the token";
+
 holdCampaignReload(); //This page switches characters itself, then moves on
 
 let screen = document.getElementById("accountScreen");
@@ -271,7 +274,7 @@ async function importInto(id, key, say)
     let current = (await get(ref(database, base))).val() ?? info.chars[key];
     if(!current){say("That character doesn't exist any more.", true); return;}
 
-    let result = await runImport({character: current});
+    let result = await runImport({character: current, alsoKept: DND_KEPT});
     if(!result){return;}
 
     let tokenId = current["token"]?.["id"];
@@ -287,7 +290,7 @@ async function importNewCharacter(id, say)
 {
     let info = campaigns[id];
     let blank = blankCharacter("New", sampleStats(info.chars));
-    let result = await runImport({character: blank, isNew: true});
+    let result = await runImport({character: blank, isNew: true, alsoKept: DND_KEPT});
     if(!result){return;}
     await newCharacter(id, result.charName || "Imported Character", say, result.stats);
 }

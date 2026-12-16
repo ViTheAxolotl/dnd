@@ -29,7 +29,10 @@
  *   slots {1: 4, 2: 3, ...}, warnings ["..."]
  */
 
-import { sheetChanges, ABILITIES } from './skillTreeCore.js';
+// This file is the same on the D&D site and the Sheets site: keep the two copies the same.
+// It needs nothing else from either site.
+
+const ABILITIES = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
 
 /* ------------------------------------------------------------------------------------ *
  *  The site's sheet                                                                    *
@@ -85,6 +88,48 @@ function plus(n)
 function clean(text)
 {
     return String(text ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Adds `diff` ({stat id: amount}, e.g. the D&D site's skill tree bonuses) to a sheet, then works
+ * out everything the sheet calculates the way stats.js does: proficiency from level (+ extra),
+ * ability modifiers, saving throws, skills (Bards get Jack of All Trades), spell attack and DC.
+ * Changes `s` in place.
+ */
+function recalculate(s, diff = {}, extraProficiency = 0)
+{
+    for(let [key, amount] of Object.entries(diff))
+    {
+        amount = parseInt(amount) || 0;
+        if(!amount){continue;}
+        let now = s[key];
+        if(key.endsWith("-ext") || key == "maxHp" || key == "AC"){s[key] = String((num(now, 0)) + amount);}
+        else if(key == "Initiative"){s[key] = plus(num(now, 0) + amount);}
+        else if(key == "proficiency"){continue;}
+        else if(typeof now == "string" && /-?\d+/.test(now)){s[key] = now.replace(/-?\d+/, (n) => String(parseInt(n) + amount));}
+        else{s[key] = String(num(now, 0) + amount);}
+    }
+
+    s.proficiency = plus(Math.ceil((parseInt(s.lv) || 1) / 4) + 1 + (parseInt(extraProficiency) || 0));
+    for(let ability of ABILITIES){s[ability] = plus(mod(num(s[`${ability}-ext`], 10)));}
+
+    let prof = num(s.proficiency, 2);
+    let bard = String(s["class"] ?? "").toLowerCase().includes("bard");
+    let bonusFor = (modifier, ticked, expertise) =>
+    {
+        let n = num(modifier, 0);
+        if(ticked){n += prof; if(expertise){n += prof;}}
+        else if(bard){n += Math.floor(prof / 2);} //Jack of All Trades
+        return plus(n);
+    };
+    for(let ability of ABILITIES){s[`${ability}Save`] = bonusFor(s[ability], s[`${ability}Save-btn`] === true, !!s[`${ability}Save-expertise`]);}
+    for(let [skill, ability] of Object.entries(SKILLS)){s[skill] = bonusFor(s[ability], s[`${skill}-btn`] === true, !!s[`${skill}-expertise`]);}
+    if(s.spellAbility && s[s.spellAbility] !== undefined)
+    {
+        s.spellBonus = plus(num(s[s.spellAbility], 0) + prof);
+        s.spellDC = plus(num(s[s.spellAbility], 0) + prof + 8);
+    }
+    return s;
 }
 
 /* ------------------------------------------------------------------------------------ *
@@ -1268,9 +1313,7 @@ export function buildStats(character, data, spellLevel = () => null)
         if(parseInt(bonus[key])){diff[key] = parseInt(bonus[key]);}
     }
     if(data.spellAbility){s.spellAbility = data.spellAbility;}
-    for(let id of Object.keys(SKILLS)){if(s[id] === undefined){s[id] = "+0";}}
-    for(let ability of ABILITIES){if(s[ability] === undefined){s[ability] = "+0";}}
-    Object.assign(s, sheetChanges(s, diff, parseInt(bonus.proficiency) || 0)); //(gives back only what it changed)
+    recalculate(s, diff, parseInt(bonus.proficiency) || 0);
     s.passivePerception = String(10 + (parseInt(s.perception) || 0));
 
     //Hit dice: one row per die size; dice already spent stay spent

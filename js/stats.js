@@ -21,6 +21,9 @@ import { openSpellEditor, shareSpell } from './spellEditor.js';
 import { richEditors, alignBottoms, richHtml, isRich } from './richText.js';
 import { runImport, saveImport } from './sheetImport.js';
 
+/** What else an import keeps on this site (shown in its preview). */
+const DND_KEPT = "the skill tree (its bonuses are added on top), notes, favorites and the token";
+
 //The big multi-line boxes (Features, Equipment, Backstory...) get the formatting toolbar
 richEditors("textarea.stat");
 
@@ -363,7 +366,7 @@ function setUpImport()
         {
             let me = parent.wholeChar?.[who];
             if(!me){return;}
-            let result = await runImport({character: me});
+            let result = await runImport({character: me, alsoKept: DND_KEPT});
             if(!result){return;}
             await saveImport(`playerChar/${who}`, me, result, parent.wholeDB?.[who] ? `currentMap/${who}` : null);
             location.reload(); //Fills every box again from the new sheet

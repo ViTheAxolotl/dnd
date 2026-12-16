@@ -1,11 +1,15 @@
 /**
  * sheetImport.js — "Import" for character sheets made on D&D Beyond, Roll20 or a 5e PDF.
- * Used by the character sheet (stats.html, at the bottom) and the Account page (each
- * character's Import button, and Import new).
+ * This file is the same on the D&D site and the Sheets site: keep the two copies the same.
+ * D&D site: the character sheet (stats.html, at the bottom) and the Account page (each
+ * character's Import button, and Import new). Sheets site: the bottom of a sheet, and Import on
+ * the home page.
  *
- *   let result = await runImport({character, isNew});
- *   -> null if they cancelled, else {stats, charName}: the character's new stats/ and name,
- *      ready to save (saveImport does that for a character under a database path).
+ *   let result = await runImport({character, isNew, alsoKept, choose});
+ *   -> null if they cancelled, else {stats, charName, target}: the character's new stats/ and
+ *      name, ready to save (saveImport does that for a character under a database path).
+ *   choose(data) (optional) runs once the sheet is read, to pick what it goes into: it
+ *   resolves {character, isNew, target} (target is handed back in the result), or null to stop.
  *
  * Steps: a popup asks for a D&D Beyond link or a file (.json or .pdf), reads it
  * (sheetImportParse.js turns it into this site's fields), then shows what will change and
@@ -17,12 +21,15 @@
  */
 
 "use strict";
-import { showPopup, findSpellIn, findSpell, SPELL_SERVICE, mergeSpells, setDoc } from './viMethods.js';
+import { showPopup, setDoc } from './viMethods.js';
 import { sanitizeRich } from './richText.js';
 import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, fromRoll20Print, isRoll20Print, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
 
 /** The Cloudflare Worker that fetches a public D&D Beyond character (workers/ddb-import-worker.js). */
 export const DDB_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
+
+/** The spell Worker (shared by both sites): the spells it has added from Open5e, and lookups. */
+const SPELL_SERVICE = "https://statblock.vitheaxolotl.workers.dev";
 
 /** PDF.js, from a CDN, only loaded when someone imports a PDF. */
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs";
@@ -32,11 +39,21 @@ const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/bui
  * The whole import: pick a source, read it, preview, confirm.
  *   character  the character as saved (with stats/ and skillBonus/), or a blank one
  *   isNew      true when this makes a new character (only changes the wording)
+ *   alsoKept   what else the site keeps, for the preview ("the skill tree, notes and the token")
+ *   choose     see the top of this file
  */
-export async function runImport({character, isNew = false} = {})
+export async function runImport({character, isNew = false, alsoKept = "", choose = null} = {})
 {
     let data = await pickSource(isNew);
     if(!data){return null;}
+
+    let target = null;
+    if(choose)
+    {
+        let picked = await choose(data);
+        if(!picked){return null;}
+        ({character, isNew, target} = {isNew: false, ...picked});
+    }
 
     let levels = await spellLevels(data.spells ?? []);
     let result = buildStats(character ?? {}, data, (name) => levels[name.toLowerCase()] ?? null);
@@ -44,12 +61,12 @@ export async function runImport({character, isNew = false} = {})
 
     let ok = await showPopup({
         title: isNew ? `Make ${data.name || "this character"}?` : `Import ${data.name || "this character"}?`,
-        html: previewHtml(character, data, result, isNew),
+        html: previewHtml(character, data, result, isNew, alsoKept),
         boxClass: "importPreview",
         buttons: [{label: "Cancel", value: false}, {label: isNew ? "Make character" : "Import", value: true, primary: true}]
     });
     if(!ok){return null;}
-    return {stats: result.stats, charName: data.name};
+    return {stats: result.stats, charName: data.name, target};
 }
 
 /**
@@ -57,11 +74,13 @@ export async function runImport({character, isNew = false} = {})
  * token kept with the character and, if it's on the map, the map's copy).
  *   base      the character's path, e.g. "playerChar/Jane" or "campaigns/drunk/playerChar/Jane"
  *   mapBase   the map's path for its token, e.g. "currentMap/Jane" (null if it isn't on the map)
+ *   nameAt    where the character's name is kept under base ("charName"; the Sheets site: "stats/name")
  */
-export async function saveImport(base, character, result, mapBase = null)
+export async function saveImport(base, character, result, mapBase = null, nameAt = "charName")
 {
+    if(result.charName && nameAt.startsWith("stats/")){result.stats[nameAt.slice(6)] = result.charName;}
     await setDoc(`${base}/stats`, result.stats);
-    if(result.charName){await setDoc(`${base}/charName`, result.charName);}
+    if(result.charName && !nameAt.startsWith("stats/")){await setDoc(`${base}/${nameAt}`, result.charName);}
 
     for(let id of ["AC", "maxHp", "currentHp"])
     {
@@ -92,7 +111,7 @@ function pickSource(isNew)
         box.appendChild(el("h3", "popupTitle", isNew ? "Import a new character" : "Import a character sheet"));
         box.appendChild(el("p", "popupMessage", isNew
             ? "Makes a new character from a sheet on D&D Beyond, Roll20 or a PDF. You'll see it before it's made."
-            : "Replaces this sheet with one from D&D Beyond, Roll20 or a PDF. Current HP, used spell slots, hit dice left, death saves, the skill tree, notes and the token are kept. You'll see what changes before anything is saved."));
+            : "Replaces a sheet with one from D&D Beyond, Roll20 or a PDF. Current HP, used spell slots, hit dice left and death saves are kept. You'll see what changes before anything is saved."));
 
         //D&D Beyond link
         let linkPart = el("div", "importPart");
@@ -279,9 +298,44 @@ async function spellList()
     }
     catch(e){}
 
-    let list = await fetch("src/spells.json").then((r) => r.json()).catch(() => ({}));
-    try{mergeSpells(list, await fetch(`${SPELL_SERVICE}/spells`).then((r) => r.ok ? r.json() : {}));}catch(e){}
+    //This site's copy of the list, else the D&D site's (the Sheets site has none of its own)
+    let list = null;
+    for(let url of ["src/spells.json", "https://dnd.axol-apps.com/src/spells.json"])
+    {
+        list = await fetch(url).then((r) => r.ok ? r.json() : null).catch(() => null);
+        if(list){break;}
+    }
+    list ??= {};
+    try
+    {
+        let extra = await fetch(`${SPELL_SERVICE}/spells`).then((r) => r.ok ? r.json() : {});
+        for(let [level, spells] of Object.entries(extra ?? {})){Object.assign(list[level] ??= {}, spells);}
+    }
+    catch(e){}
     return list;
+}
+
+/** The spell with this name in a spell list ({level: {Name: spell}}), any capitalisation: {level, spell} or null. */
+function findSpellIn(spells, name)
+{
+    let target = String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    for(let [level, list] of Object.entries(spells ?? {}))
+    {
+        for(let [key, spell] of Object.entries(list ?? {}))
+        {
+            if(key != "hold" && (key.toLowerCase() == target || String(spell?.["name"] ?? "").toLowerCase() == target)){return {level, spell};}
+        }
+    }
+    return null;
+}
+
+/** A spell the list doesn't have, looked up through the spell Worker (Open5e): {level, spell} or null. */
+async function findSpell(name)
+{
+    let response = await fetch(`${SPELL_SERVICE}/spell?name=${encodeURIComponent(String(name).trim())}`);
+    if(!response.ok){return null;}
+    let data = await response.json();
+    return data?.spell ? {level: data.level, spell: data.spell} : null;
 }
 
 /**
@@ -307,7 +361,7 @@ async function spellLevels(spells)
     {
         try
         {
-            let found = await findSpell(name, list);
+            let found = await findSpell(name);
             if(found){levels[name.toLowerCase()] = parseInt(found.level);}
         }
         catch(e){}
@@ -319,10 +373,10 @@ async function spellLevels(spells)
  *  Preview                                                                             *
  * ------------------------------------------------------------------------------------ */
 
-function previewHtml(character, data, result, isNew)
+function previewHtml(character, data, result, isNew, alsoKept)
 {
     let e = escapeHtml;
-    let rows = [["Name", character?.["charName"] ?? "", data.name ?? ""], ...result.changes];
+    let rows = [["Name", character?.["charName"] ?? character?.["stats"]?.["name"] ?? "", data.name ?? ""], ...result.changes];
     let html = `<p class="importFrom">From <b>${e(data.source)}</b></p>`;
 
     if(isNew)
@@ -341,7 +395,7 @@ function previewHtml(character, data, result, isNew)
         }
         html += `</tbody></table>`;
         html += `<p class="importNote"><b>Also replaced:</b> saving throws and skills, attacks, coins, equipment, proficiencies &amp; languages, features &amp; traits, personality, appearance, backstory, allies and treasure.</p>`;
-        html += `<p class="importNote"><b>Kept:</b> current HP (lowered to the new maximum if it's above it), temp HP, used spell slots, hit dice left, death saves, inspiration, Infusion &amp; Other, skill tree (its bonuses are added on top), notes, favorites and the token.</p>`;
+        html += `<p class="importNote"><b>Kept:</b> current HP (lowered to the new maximum if it's above it), temp HP, used spell slots, hit dice left, death saves, inspiration and Infusion &amp; Other${alsoKept ? `, ${e(alsoKept)}` : ""}.</p>`;
     }
 
     if(result.warnings.length)
