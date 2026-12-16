@@ -33,10 +33,21 @@
               <a href = "account.html#characters"><button class = "rowButton">&larr; My Characters</button></a>
               <span id = "sheetWho" class = "campaignNote">Loading...</span>
             </div>
-            <iframe id = "statSheet" title = "Character sheet" style = "transform-origin: left top;"></iframe>
-            <div class = "center sheetZoom">
-              <button id = "sheetZoomIn" class = "gridButton inOrDe" style = "color: white; height: 50px;">+</button>
-              <button id = "sheetZoomOut" class = "gridButton inOrDe" style = "color: white; height: 50px;">-</button>
+            <!-- Everything the dashboard's Sheet tab has: portrait, sheet, zoom and full screen -->
+            <div id = "sheetBody" class = "center">
+              <div id="portraitArea" hidden>
+                <img id="portrait" alt="Character portrait" hidden/>
+                <div>
+                  <label id="uploadLabel" for="uploadBTN">Upload New Portrait</label>
+                  <input type="file" accept="image/*" id="uploadBTN">
+                </div>
+              </div>
+              <iframe id = "statSheet" title = "Character sheet" style = "transform-origin: left top;"></iframe>
+              <div class = "center sheetZoom">
+                <button id = "sheetZoomIn" class = "gridButton inOrDe" style = "color: white; height: 50px;">+</button>
+                <button id = "sheetZoomOut" class = "gridButton inOrDe" style = "color: white; height: 50px;">-</button>
+                <button id = "sheetFullBtn" class = "gridButton" type = "button" title = "Full screen"></button>
+              </div>
             </div>
           </div>
         </div>

@@ -30,6 +30,7 @@ import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase
 import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { fullScreenButton, isFull } from './fullScreen.js';
+import { setUpPortrait } from './portrait.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -3988,9 +3989,7 @@ function handleChangeHp(damage, token, modifier)
 }
 
 /* ------------------------------------------------------------------------------------ *
- *  Portrait: the character's picture above the Sheet tab, like the sheets site's.      *
- *  Saved as playerChar/<character>/image (the picture itself in Storage under          *
- *  images/portraits/<campaign>/<character>).                                           *
+ *  Portrait above the Sheet tab (js/portrait.js; sheet.html has the same)               *
  * ------------------------------------------------------------------------------------ */
 
 /**
@@ -4008,61 +4007,4 @@ function portraitCharacter()
     return window.player;
 }
 
-/** Shows (or hides) the portrait for the character the sheet shows. Runs whenever characters change. */
-function showPortrait()
-{
-    let area = document.getElementById("portraitArea");
-    let img = document.getElementById("portrait");
-    if(!area || !img){return;}
-
-    let who = portraitCharacter();
-    area.hidden = !who;
-    let link = who ? window.wholeChar?.[who]?.["image"] : null;
-    let has = typeof link == "string" && /^https:\/\//.test(link);
-    if(has && img.getAttribute("src") != link){img.src = link;}
-    img.hidden = !has;
-    img.alt = who ? `${window.wholeChar?.[who]?.["charName"] || who}'s portrait` : "Character portrait";
-
-    let label = document.getElementById("uploadLabel");
-    if(label){label.textContent = has ? "Upload New Portrait" : "Upload a Portrait";}
-}
-
-/**
- * The upload box changed: shrinks the picture in the browser (at most about 0.4 MB, 1024px,
- * as the sheets site does), stores it, and saves its link on the character.
- */
-async function uploadPortrait(event)
-{
-    let input = event.target;
-    let file = input.files?.[0];
-    let who = portraitCharacter();
-    if(!file || !who){return;}
-
-    let label = document.getElementById("uploadLabel");
-    input.disabled = true;
-    if(label){label.textContent = "Uploading…";}
-
-    try
-    {
-        let small = await imageCompression(file, {maxSizeMB: 0.4, maxWidthOrHeight: 1024, useWebWorker: true});
-        let snapshot = await uploadBytes(sRef(storage, `images/portraits/${window.campaign ?? "campaign"}/${who}`), small);
-        let link = await getDownloadURL(snapshot.ref);
-        await setDoc(`playerChar/${who}/image`, link);
-        (window.wholeChar[who] ??= {})["image"] = link; //Shown straight away (the database echo follows)
-    }
-
-    catch(error)
-    {
-        console.error("Portrait upload failed:", error);
-        showPopup({title: "Upload failed", message: `The portrait didn't upload: ${error?.message ?? error}`, buttons: [{label: "OK", value: true, primary: true}]});
-    }
-
-    finally
-    {
-        input.disabled = false;
-        input.value = ""; //So the same file can be picked again
-        showPortrait();
-    }
-}
-
-document.getElementById("uploadBTN")?.addEventListener("change", uploadPortrait);
+const showPortrait = setUpPortrait(portraitCharacter); //Runs whenever characters change (setWholeCharCont)

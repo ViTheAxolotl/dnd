@@ -9,11 +9,15 @@
  *
  * The + / - buttons zoom the sheet like the dashboard's Sheet tab, using (and saving) the
  * zoom the player set there: zoomSheetLevel on the character they play in the live campaign.
+ * Like the Sheet tab it also has the character's portrait above the sheet (js/portrait.js) and
+ * a full-screen button.
  */
 
 "use strict";
 import { onValue, get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities, setDoc, DM_LOGIN, DEFAULT_CAMPAIGN } from './viMethods.js';
+import { setUpPortrait } from './portrait.js';
+import { fullScreenButton, isFull } from './fullScreen.js';
 
 window.wholeChar = {};
 window.wholeDB = {};
@@ -25,6 +29,7 @@ window.saveOrCheck = undefined; //The DM's save/check requests belong to the liv
 
 let who = document.getElementById("sheetWho");
 let frame = document.getElementById("statSheet");
+let zoomLevel = 100;
 
 if(!login){window.location.href = "loginPage.html?account.html";}
 else if(!campaignOverride || !editCharacter){who.textContent = "That character isn't one of yours. Go back to My Characters and pick one.";}
@@ -34,6 +39,8 @@ async function start()
 {
     window.player = editCharacter;
     setUpZoom();
+    let showPortrait = setUpPortrait(() => editCharacter); //This page always shows the chosen character
+    fullScreenButton(document.getElementById("sheetFullBtn"), document.getElementById("sheetBody"), {onChange: () => applySheetZoom(zoomLevel)});
     let campaignName = (await get(ref(database, `campaignList/${campaign}/name`))).val() ?? campaign;
 
     fetch('src/spells.json').then((r) => r.json()).then((json) =>
@@ -58,6 +65,7 @@ async function start()
         let me = window.wholeChar[editCharacter];
         if(!me){who.textContent = "That character doesn't exist any more."; return;}
 
+        showPortrait();
         let shown = me["charName"] || editCharacter;
         who.textContent = `${shown} in ${campaignName}`;
         document.getElementById("sheetTitle").textContent = shown;
@@ -81,13 +89,22 @@ async function start()
 function applySheetZoom(level)
 {
     if(!level){return;}
+    zoomLevel = level;
     let scale = level / 100;
-    let layout = (100 / level) * 50 + 40;   //Height before scaling, in vh
-    let shown = layout * scale;             //Height it takes on screen
-
     frame.style.transformOrigin = "left top";
     frame.style.transform = `scale(${scale})`;
     frame.style.width = `${100 / scale}%`;
+
+    if(isFull(document.getElementById("sheetBody"))) //Full screen: down to just above the zoom buttons
+    {
+        let shownPx = Math.max(200, window.innerHeight - 90);
+        frame.style.height = `${shownPx / scale}px`;
+        frame.style.marginBottom = `-${shownPx / scale - shownPx}px`;
+        return;
+    }
+
+    let layout = (100 / level) * 50 + 40;   //Height before scaling, in vh
+    let shown = layout * scale;             //Height it takes on screen
     frame.style.height = `${layout}vh`;
     frame.style.marginBottom = `-${layout - shown}vh`;
 }
