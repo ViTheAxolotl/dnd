@@ -8,6 +8,8 @@
  *   fromRoll20(json)      a Roll20 character exported as JSON (VTT Enhancement Suite, or an API
  *                         script): {character: {name, bio, attribs: [{name, current, max}]}}
  *                         or the same without the outer "character". Roll20's 5e OGL sheet.
+ *   fromRoll20Print(pages, title)  Roll20's printed sheet saved as a PDF (Ctrl+P -> Save as PDF):
+ *                         read from where its text sits on the page
  *   fromPdfFields(fields) the form fields of a filled-in 5e PDF ({field name: value}); the
  *                         official fillable sheet and D&D Beyond's "Export to PDF" both work
  *
@@ -788,6 +790,383 @@ export function fromPdfFields(fields)
         allies: textToRich([text("allies", "alliesandorganizations"), factions ? `Faction: ${factions}` : ""].filter(Boolean).join("\n")),
         treasure: textToRich(text("treasure")),
         spellClass: clean(text("spellcastingclass2", "spellcastingclass")),
+        spellAbility, spells, slots, warnings,
+        profBonus: prof
+    };
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Roll20's printed sheet (Ctrl+P on a Roll20 character, saved with "Save as PDF")     *
+ *  The D&D 2024 sheet on Roll20 Characters. It has no form fields: everything is read  *
+ *  from where the text sits on the page, next to the sheet's own labels.               *
+ * ------------------------------------------------------------------------------------ */
+
+/**
+ * True if a PDF's text looks like Roll20's printed 2024 character sheet.
+ *   pages  [{width, height, items: [{s, x, y, w, h}]}]  (y measured down from the top)
+ */
+export function isRoll20Print(pages, title = "")
+{
+    let first = pages[0]?.items ?? [];
+    let has = (text) => first.some((i) => i.s.trim() == text);
+    return /roll20/i.test(title) || (has("HEROIC INSPIRATION") && has("WEAPONS & DAMAGE CANTRIPS") && has("PROFICIENCY BONUS"));
+}
+
+/** Text items -> lines: items within 2.5pt of the same height on the page, left to right, joined as written. */
+function printLines(items)
+{
+    let sorted = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
+    let lines = [];
+    for(let item of sorted)
+    {
+        let line = lines.find((l) => Math.abs(l.y - item.y) <= 2.5);
+        if(!line){line = {y: item.y, items: []}; lines.push(line);}
+        line.items.push(item);
+    }
+    for(let line of lines)
+    {
+        line.items.sort((a, b) => a.x - b.x);
+        let text = "";
+        let end = null;
+        for(let i of line.items)
+        {
+            if(end !== null && i.x - end > 1.2 && !/\s$/.test(text) && !/^\s/.test(i.s)){text += " ";}
+            text += i.s;
+            end = i.x + (i.w || 0);
+        }
+        line.text = text.replace(/\s+/g, " ").trim();
+        line.x = line.items[0].x;
+        line.h = Math.max(...line.items.filter((i) => i.s.trim()).map((i) => i.h), 0);
+    }
+    return lines.filter((l) => l.text != "").sort((a, b) => a.y - b.y);
+}
+
+/** Lines of text as paragraphs: a bigger gap than usual between lines starts a new one. */
+function printParagraphs(lines)
+{
+    let out = [];
+    let last = null;
+    for(let l of lines)
+    {
+        if(last && l.y - last.y > Math.max(l.h, 7) * 1.8){out.push("");}
+        out.push(l.text);
+        last = l;
+    }
+    return out.join("\n").replace(/([^\n])\n(?=[^\n])/g, "$1 ").replace(/\n\n/g, "\n").replace(/ ([,.;:)])/g, "$1").trim();
+}
+
+/** "+5", "−1", "-1" -> number (null if it isn't one). */
+function signed(text)
+{
+    let m = String(text ?? "").replace(/[−–]/g, "-").replace(/\s/g, "").match(/^([+-]?\d+)$/);
+    return m ? parseInt(m[1]) : null;
+}
+
+/** Roll20's printed sheet -> sheet data. */
+export function fromRoll20Print(pages, title = "")
+{
+    let warnings = [];
+    let p1 = pages[0].items;
+    let all = pages.flatMap((p, n) => p.items.map((i) => ({...i, page: n})));
+    let label = (items, text, from = 0) => items.filter((i) => i.s.trim() == text)[from] ?? null;
+    let near = (items, test) => items.filter((i) => i.s.trim() != "" && test(i));
+
+    /** The text just above a label (the sheet writes values over their labels). */
+    let above = (items, lab, {maxUp = 22, left = 12, right = 120} = {}) =>
+    {
+        if(!lab){return "";}
+        let found = near(items, (i) => i != lab && i.y < lab.y - 3 && i.y > lab.y - maxUp && i.x >= lab.x - left && i.x <= lab.x + right);
+        if(!found.length){return "";}
+        let row = Math.max(...found.map((i) => i.y));
+        return printLines(found.filter((i) => Math.abs(i.y - row) <= 2.5))[0]?.text ?? "";
+    };
+    /** The text just below a label (boxes with the label on top). */
+    let below = (items, lab, {maxDown = 40, width = 60} = {}) =>
+    {
+        if(!lab){return "";}
+        let centre = lab.x + (lab.w || 0) / 2;
+        let found = near(items, (i) => i != lab && i.y > lab.y + 3 && i.y < lab.y + maxDown && Math.abs(i.x + (i.w || 0) / 2 - centre) < width);
+        if(!found.length){return "";}
+        let row = Math.min(...found.map((i) => i.y));
+        return printLines(found.filter((i) => Math.abs(i.y - row) <= 2.5))[0]?.text ?? "";
+    };
+    /** The text to the right of a label on the same line. */
+    let after = (items, lab, width = 300) =>
+    {
+        if(!lab){return "";}
+        let found = near(items, (i) => i != lab && Math.abs(i.y - lab.y) <= 2.5 && i.x > lab.x + (lab.w || 0) && i.x < lab.x + width);
+        return printLines(found)[0]?.text ?? "";
+    };
+    /** Every line between one heading and the next, in a column. */
+    let block = (items, start, stops, xmin, xmax) =>
+    {
+        if(!start){return [];}
+        let end = Math.min(...stops.filter((s) => s && s.y > start.y).map((s) => s.y), Infinity);
+        return printLines(near(items, (i) => i.y > start.y + 3 && i.y < end - 3 && i.x >= xmin && i.x < xmax));
+    };
+
+    //Who they are: values written over NAME, CLASS, SPECIES ...
+    let name = above(p1, label(p1, "NAME"), {left: 15, right: 200});
+    let fromTitle = String(title).split("|")[0].trim();
+    if(fromTitle && fromTitle.toLowerCase() == name.toLowerCase()){name = fromTitle;} //The sheet shows it in capitals; the page title doesn't
+    let classLine = above(p1, label(p1, "CLASS"), {right: 110});
+    let subclass = above(p1, label(p1, "SUBCLASS"), {right: 110});
+    let species = above(p1, label(p1, "SPECIES"), {right: 110});
+    let background = above(p1, label(p1, "BACKGROUND"), {right: 110});
+
+    let classes = [];
+    for(let part of classLine.split(/[\/,]/))
+    {
+        let m = part.trim().match(/^(.*?)\s*(\d+)$/);
+        if(m){classes.push({name: m[1].trim(), level: parseInt(m[2]), subclass: ""});}
+        else if(part.trim()){classes.push({name: part.trim(), level: 0, subclass: ""});}
+    }
+    if(classes[0] && subclass){classes[0].subclass = subclass;}
+    let level = classes.reduce((s, c) => s + (c.level || 0), 0) || num(above(p1, label(p1, "LEVEL"), {left: 15, right: 30}), 1);
+    level = Math.max(1, Math.min(20, level));
+    if(classes.length == 1 && !classes[0].level){classes[0].level = level;}
+    let classText = classes.length == 1
+        ? classes[0].name + (classes[0].subclass ? ` (${classes[0].subclass})` : "")
+        : classes.map((c) => `${c.name}${c.subclass ? ` (${c.subclass})` : ""} ${c.level}`).join(" / ");
+
+    //Armour Class: the number between ARMOR CLASS and SHIELD
+    let armor = label(p1, "ARMOR");
+    let acItem = armor ? near(p1, (i) => i.y > armor.y + 10 && i.y < armor.y + 40 && Math.abs(i.x - armor.x) < 25 && /^\d+$/.test(i.s.trim())).sort((a, b) => b.h - a.h)[0] : null;
+
+    //Hit points: the number over MAX in the Hit Points box; hit dice over MAX in the Hit Dice box
+    let hpBox = label(p1, "HIT POINTS");
+    let hdBox = label(p1, "HIT DICE");
+    let maxes = p1.filter((i) => i.s.trim() == "MAX");
+    let hpMax = maxes.find((m) => hpBox && m.x > hpBox.x - 15 && (!hdBox || m.x < hdBox.x - 5));
+    let hdMax = maxes.find((m) => hdBox && m.x >= hdBox.x - 5);
+    let hitDice = [];
+    for(let m of above(p1, hdMax, {left: 15, right: 60}).matchAll(/(\d+)\s*d\s*(\d+)/gi))
+    {
+        let row = hitDice.find((h) => h.die == `d${m[2]}`);
+        if(row){row.count += parseInt(m[1]);} else{hitDice.push({die: `d${m[2]}`, count: parseInt(m[1])});}
+    }
+
+    //Ability scores: the number over SCORE under each ability's heading
+    let scores = {};
+    let headings = {};
+    for(let ability of ABILITIES)
+    {
+        let h = label(p1, ability.toUpperCase());
+        headings[ability] = h;
+        let score = h ? p1.filter((i) => i.s.trim() == "SCORE" && i.y > h.y && i.y < h.y + 80 && Math.abs(i.x - h.x) < 60).sort((a, b) => a.y - b.y)[0] : null;
+        scores[ability] = num(above(p1, score, {left: 15, right: 25}), 10);
+    }
+    let prof = signed(below(p1, label(p1, "PROFICIENCY BONUS"), {maxDown: 60})) ?? Math.ceil(level / 4) + 1;
+
+    //Saving throws and skills: the bonus to the left of each name. Proficiency is worked out from it
+    //(the sheet's filled-in dots are drawn, not written)
+    let bonusLeftOf = (lab) =>
+    {
+        let found = near(p1, (i) => Math.abs(i.y - lab.y) <= 2.5 && i.x < lab.x && i.x > lab.x - 30);
+        return signed(printLines(found)[0]?.text);
+    };
+    let level2 = (bonus, ability) =>
+    {
+        if(bonus == null){return 0;}
+        let over = bonus - mod(scores[ability]);
+        return over >= prof * 2 ? 2 : over >= prof ? 1 : 0;
+    };
+    let saves = {};
+    for(let st of p1.filter((i) => i.s.trim() == "Saving Throw"))
+    {
+        let owner = ABILITIES.filter((a) => headings[a] && headings[a].y < st.y && Math.abs(headings[a].x - st.x) < 45).sort((a, b) => headings[b].y - headings[a].y)[0];
+        if(owner){saves[owner] = level2(bonusLeftOf(st), owner) >= 1;}
+    }
+    let skills = {};
+    for(let item of p1)
+    {
+        let id = SKILL_NAMES[squash(item.s)];
+        if(!id || skills[id] !== undefined || !SKILLS[id]){continue;}
+        skills[id] = level2(bonusLeftOf(item), SKILLS[id]);
+    }
+
+    //Initiative, speed (written under their labels)
+    let initiative = signed(below(p1, label(p1, "INITIATIVE")));
+    let speed = num(below(p1, label(p1, "SPEED")), null);
+
+    //Weapons & Damage Cantrips table: Name / Atk / Damage / Notes columns
+    let attacks = [];
+    let table = label(p1, "WEAPONS & DAMAGE CANTRIPS");
+    if(table)
+    {
+        let head = near(p1, (i) => i.y > table.y && i.y < table.y + 25 && /^(NAME|ATK|DAMAGE|NOTES)$/.test(i.s.trim()));
+        let col = (t) => head.find((i) => i.s.trim() == t)?.x;
+        let [xName, xAtk, xDmg, xNotes] = [col("NAME"), col("ATK"), col("DAMAGE"), col("NOTES")];
+        let stop = near(p1, (i) => i.y > table.y + 20 && i.x >= (xName ?? 0) - 10 && /^[A-Z][A-Z &]+$/.test(i.s.trim()) && i.s.trim().length > 4).sort((a, b) => a.y - b.y)[0];
+        if(xName != null && xAtk != null && xDmg != null)
+        {
+            let rowsTop = Math.max(...head.map((i) => i.y));
+            let cells = near(p1, (i) => i.y > rowsTop + 3 && i.y < (stop?.y ?? 9999) - 3 && i.x >= xName - 3);
+            for(let line of printLines(cells))
+            {
+                let part = (from, to) => printLines(line.items.filter((i) => i.x >= from - 2 && i.x < to - 2))[0]?.text ?? "";
+                let a = {name: part(xName, xAtk), bonus: part(xAtk, xDmg), damage: part(xDmg, xNotes ?? 9999)};
+                if(a.name){attacks.push(a);}
+            }
+        }
+    }
+
+    //Weapon and tool training (armour training is shown with drawn diamonds, so it can't be read)
+    let weapons = after(p1, label(p1, "WEAPONS"));
+    let tools = after(p1, label(p1, "TOOLS"));
+
+    //Page 2: spellcasting, the sidebar (appearance, backstory, languages, equipment, coins)
+    let p2 = pages[1]?.items ?? [];
+    let side = (pages[1]?.width ?? 612) * 0.68;
+    let heads = ["APPEARANCE", "BACKSTORY & PERSONALITY", "ALIGNMENT", "PRONOUNS", "LANGUAGES", "EQUIPMENT", "MAGIC ITEM ATTUNEMENT", "COINS"].map((t) => p2.find((i) => i.s.trim() == t && i.x > side - 20) ?? null);
+    let [hAppearance, hBackstory, hAlignment, , hLanguages, hEquipment] = heads;
+    let sideBlock = (h) => block(p2, h, heads, side - 20, 9999);
+
+    let appearance = printParagraphs(sideBlock(hAppearance));
+    let backstoryLines = sideBlock(hBackstory);
+    let backstory = printParagraphs(backstoryLines);
+    let alignment = after(p2, hAlignment, 150);
+    let languages = printParagraphs(sideBlock(hLanguages));
+    let equipmentList = printParagraphs(sideBlock(hEquipment));
+
+    let coins = {};
+    for(let c of ["CP", "SP", "EP", "GP", "PP"])
+    {
+        let lab = p2.find((i) => i.s.trim() == c);
+        if(lab){coins[c.toLowerCase()] = num(below(p2, lab, {maxDown: 30, width: 10}), 0);}
+    }
+
+    let castLabel = p2.find((i) => /^Spellcasting$/.test(i.s.trim()) && p2.some((j) => j.s.trim() == "Ability" && Math.abs(j.x - i.x) < 3 && j.y > i.y && j.y < i.y + 15));
+    let castValue = castLabel ? printLines(near(p2, (i) => i.x < castLabel.x - 3 && Math.abs(i.y - (castLabel.y + 5)) < 9))[0]?.text ?? "" : "";
+    let spellAbility = ABILITIES.find((a) => castValue.toLowerCase().startsWith(a.slice(0, 3).toLowerCase())) ?? "";
+
+    //Spell slots: the Total column next to each level
+    let slots = {};
+    for(let total of p2.filter((i) => i.s.trim() == "Total"))
+    {
+        let levelHead = p2.find((i) => i.s.trim() == "Level" && Math.abs(i.y - total.y) < 3 && i.x < total.x && i.x > total.x - 45);
+        if(!levelHead){continue;}
+        for(let n of near(p2, (i) => /^[1-9]$/.test(i.s.trim()) && Math.abs(i.x - levelHead.x) < 12 && i.y > total.y && i.y < total.y + 60))
+        {
+            let value = num(printLines(near(p2, (i) => Math.abs(i.y - n.y) <= 3 && i.x >= total.x - 8 && i.x < total.x + 25))[0]?.text, 0);
+            if(value){slots[parseInt(n.s)] = value;}
+        }
+    }
+
+    //Spells: every "Cantrips & Prepared Spells" table (Lvl / Name columns)
+    let spells = [];
+    let spellSeen = new Set();
+    for(let page of pages)
+    {
+        let items = page.items;
+        for(let head of items.filter((i) => i.s.trim() == "CANTRIPS & PREPARED SPELLS"))
+        {
+            let lvl = items.find((i) => i.s.trim() == "LVL" && i.y > head.y && i.y < head.y + 40);
+            let nameCol = lvl ? items.find((i) => i.s.trim() == "NAME" && Math.abs(i.y - lvl.y) < 3 && i.x > lvl.x) : null;
+            let timeCol = nameCol ? items.find((i) => /^CASTING/.test(i.s.trim()) && Math.abs(i.y - lvl.y) < 3 && i.x > nameCol.x) : null;
+            if(!nameCol){continue;}
+            let rows = printLines(near(items, (i) => i.y > lvl.y + 10 && i.x >= lvl.x - 3 && i.x < (timeCol?.x ?? nameCol.x + 70) - 2));
+            for(let row of rows)
+            {
+                let lvlText = printLines(row.items.filter((i) => i.x < nameCol.x - 2))[0]?.text ?? "";
+                let spell = clean(printLines(row.items.filter((i) => i.x >= nameCol.x - 2))[0]?.text ?? "");
+                if(!spell || spellSeen.has(spell.toLowerCase())){continue;}
+                spellSeen.add(spell.toLowerCase());
+                let level = /^(c|cantrip|0)$/i.test(lvlText) ? 0 : num(lvlText, null);
+                spells.push({name: spell, level: level != null && level >= 0 && level <= 9 ? level : null, prepared: true});
+            }
+        }
+    }
+
+    //Inventory pages: "Name  7 lbs  1" lines (Equipment and Possessions, two columns)
+    let inventory = [];
+    let invStart = pages.findIndex((p) => p.items.some((i) => i.s.trim() == "INVENTORY"));
+    let featStart = pages.findIndex((p) => p.items.some((i) => i.s.trim() == "BACKSTORY, PERSONALITY & FEATURES"));
+    if(invStart >= 0)
+    {
+        for(let n = invStart; n < (featStart > invStart ? featStart : pages.length); n++)
+        {
+            let mid = pages[n].width / 2;
+            for(let half of [[0, mid], [mid, 9999]])
+            {
+                for(let line of printLines(pages[n].items.filter((i) => i.x >= half[0] && i.x < half[1])))
+                {
+                    let m = line.text.match(/^(.*?)\s+[\d.]+\s*lbs?\.?\s+(\d+)$/i);
+                    if(m && m[1].trim()){inventory.push(`${m[1].trim()}${parseInt(m[2]) > 1 ? ` ×${m[2]}` : ""}`);}
+                }
+            }
+        }
+    }
+
+    //Features pages: Class Features, Species Traits, Other Features (two columns of named entries)
+    let entries = [];
+    if(featStart >= 0)
+    {
+        let skip = ["BACKSTORY & PERSONALITY"];
+        let current = null; //The section still open from the last page
+        for(let n = featStart; n < pages.length; n++)
+        {
+            let page = pages[n];
+            let mid = page.width / 2;
+            let sectionHeads = page.items.filter((i) => /^[A-Z][A-Z &,']{3,}$/.test(i.s.trim()) && i.x > page.width * 0.25 && i.x < page.width * 0.6 && i.h < 11);
+            let bands = [];
+            let top = page.items.find((i) => i.s.trim() == "BACKSTORY, PERSONALITY & FEATURES");
+            let startY = top ? top.y + 5 : 0;
+            for(let h of [...sectionHeads.sort((a, b) => a.y - b.y), {y: 9999, s: ""}])
+            {
+                bands.push({name: current, from: startY, to: h.y});
+                current = h.s.trim();
+                startY = h.y;
+            }
+            for(let band of bands)
+            {
+                if(!band.name || skip.includes(band.name)){continue;}
+                let inBand = page.items.filter((i) => i.y > band.from + 3 && i.y < band.to - 3);
+                let heights = {};
+                for(let i of inBand){if(i.s.trim()){heights[Math.round(i.h)] = (heights[Math.round(i.h)] ?? 0) + i.s.length;}} //Body text is the size with the most writing
+                let bodyH = parseInt(Object.entries(heights).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 7);
+                for(let half of [[0, mid], [mid, 9999]])
+                {
+                    let entry = null;
+                    for(let line of printLines(inBand.filter((i) => i.x >= half[0] && i.x < half[1])))
+                    {
+                        if(line.h > bodyH + 0.4)
+                        {
+                            entry = {name: line.text, lines: []};
+                            entries.push(entry);
+                        }
+                        else if(entry){entry.lines.push(line);}
+                        else if(entries.length){entries[entries.length - 1].lines.push(line);} //Continued from the last column or page
+                    }
+                }
+            }
+        }
+    }
+    let features = richEntries(entries.filter((e) => e.lines.length).map((e) => ({name: e.name, text: printParagraphs(e.lines)})));
+    if(featStart < 0){warnings.push("The features pages weren't in this PDF, so Features & Traits is only the list from page 1.");}
+    let featureList = !entries.length ? [label(p1, "CLASS FEATURES"), label(p1, "SPECIES TRAITS"), label(p1, "FEATS")].filter(Boolean)
+        .map((h) => printParagraphs(printLines(near(p1, (i) => i.y > h.y + 3 && i.y < h.y + 200 && Math.abs(i.x - h.x) < 140)))).join("\n").replace(/\s*◆\s*/g, "\n") : "";
+
+    warnings.push("Roll20's printed sheet shows proficiency as drawn dots, so proficiencies were worked out from the bonuses. Armor training isn't imported.");
+
+    return {
+        source: "Roll20 (printed sheet)",
+        name: clean(name),
+        classText: clean(classText), race: clean(species), level,
+        background: clean(background), alignment: clean(alignment),
+        scores, saves, skills,
+        ac: acItem ? parseInt(acItem.s) : null, speed, initiative,
+        maxHp: num(above(p1, hpMax, {left: 15, right: 40}), null),
+        hitDice, attacks, coins,
+        profAndLang: richLines([["Languages", languages], ["Weapons", weapons], ["Tools", tools]]),
+        equipment: richList(inventory.length ? inventory : equipmentList.split(/\s*,\s*/)),
+        features: features || textToRich(featureList),
+        additional: "",
+        personality: "", ideals: "", bonds: "", flaws: "",
+        appearance: textToRich(appearance),
+        backstory: textToRich(backstory),
+        allies: "", treasure: "",
+        spellClass: spellAbility ? (classes[0]?.name ?? "") : "",
         spellAbility, spells, slots, warnings,
         profBonus: prof
     };

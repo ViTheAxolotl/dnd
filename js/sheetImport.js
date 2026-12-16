@@ -19,7 +19,7 @@
 "use strict";
 import { showPopup, findSpellIn, findSpell, SPELL_SERVICE, mergeSpells, setDoc } from './viMethods.js';
 import { sanitizeRich } from './richText.js';
-import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
+import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, fromRoll20Print, isRoll20Print, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
 
 /** The Cloudflare Worker that fetches a public D&D Beyond character (workers/ddb-import-worker.js). */
 export const DDB_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
@@ -117,7 +117,7 @@ function pickSource(isNew)
         filePart.appendChild(file);
         let hint = el("div", "importHint");
         hint.innerHTML = "<b>D&amp;D Beyond:</b> the character's <i>Export to PDF</i> file, or its JSON.<br>" +
-            "<b>Roll20:</b> a character JSON from the VTT Enhancement Suite browser extension (or a Roll20 API export script). Roll20 can't export sheets on its own.<br>" +
+            "<b>Roll20:</b> print the character sheet (Ctrl+P) with <i>Save as PDF</i> as the printer, or a character JSON from the VTT Enhancement Suite extension.<br>" +
             "<b>Any other</b> filled-in fillable 5e character sheet PDF.";
         filePart.appendChild(hint);
         box.appendChild(filePart);
@@ -207,13 +207,26 @@ async function fromDndBeyondLink(id)
 async function readFile(file)
 {
     let isPdf = /\.pdf$/i.test(file.name) || file.type == "application/pdf";
-    if(isPdf){return fromPdfFields(await pdfFields(file));}
+    if(isPdf)
+    {
+        let pdf = await readPdf(file);
+        if(Object.keys(pdf.fields).length){return fromPdfFields(pdf.fields);}
+        if(!pdf.pages.some((p) => p.items.some((i) => i.s.trim() != "")))
+        {
+            throw new Error("This PDF is only pictures of the pages, with no text in it (Windows' \"Microsoft Print to PDF\" does this). Print the sheet again and choose \"Save as PDF\" as the printer (Chrome or Edge), or \"Save to PDF\" (Firefox).");
+        }
+        if(isRoll20Print(pdf.pages, pdf.title)){return fromRoll20Print(pdf.pages, pdf.title);}
+        throw new Error("This PDF isn't a sheet the importer knows: use a fillable 5e character sheet, D&D Beyond's Export to PDF, or a Roll20 sheet printed with \"Save as PDF\".");
+    }
     if(file.size > 20 * 1024 * 1024){throw new Error("That file is too big to be a character sheet.");}
     return fromJsonText(await file.text());
 }
 
-/** Every form field in a PDF: {name: text, or true / false for checkboxes}, in page order. */
-async function pdfFields(file)
+/**
+ * Reads a PDF: its form fields ({name: text, or true / false for checkboxes}, in page order),
+ * every page's text with where it sits (for printed sheets with no fields), and its title.
+ */
+async function readPdf(file)
 {
     let pdfjs;
     try
@@ -228,9 +241,16 @@ async function pdfFields(file)
     catch(error){throw new Error("That file couldn't be opened as a PDF.");}
 
     let fields = {};
+    let pages = [];
+    let title = "";
+    try{title = (await pdf.getMetadata())?.info?.Title ?? "";}catch(e){}
     for(let n = 1; n <= pdf.numPages; n++)
     {
         let page = await pdf.getPage(n);
+        let view = page.getViewport({scale: 1});
+        let text = await page.getTextContent();
+        pages.push({width: view.width, height: view.height, items: text.items.filter((i) => typeof i.str == "string")
+            .map((i) => ({s: i.str, x: i.transform[4], y: view.height - i.transform[5], w: i.width, h: i.height}))});
         for(let a of await page.getAnnotations())
         {
             if(a.subtype != "Widget" || !a.fieldName){continue;}
@@ -242,12 +262,7 @@ async function pdfFields(file)
         }
     }
     pdf.destroy();
-
-    if(Object.keys(fields).length == 0)
-    {
-        throw new Error("This PDF has no form fields (it may have been printed or \"flattened\"). Export the sheet again as a fillable PDF, or use a D&D Beyond link or JSON.");
-    }
-    return fields;
+    return {fields, pages, title};
 }
 
 /* ------------------------------------------------------------------------------------ *
