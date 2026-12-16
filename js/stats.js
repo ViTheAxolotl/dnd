@@ -329,13 +329,18 @@ function setUpNameBox()
     let box = document.getElementById("charNameBox");
     if(!box){return;}
     let me = parent.wholeChar?.[who] ?? {};
+    //Grows to fit the name, like the sheet's other boxes (bold and larger text, so a little extra room)
+    let fit = () => {box.style.minWidth = `${Math.max(box.value.length, 4) + 3}ch`;};
     box.value = me["charName"] || who;
     box.placeholder = who;
+    fit();
+    box.oninput = fit;
     box.onchange = () =>
     {
         let typed = box.value.replace(/[<>]/g, "").trim();
-        if(typed == ""){box.value = me["charName"] || who; return;} //Can't be blank
+        if(typed == ""){box.value = me["charName"] || who; fit(); return;} //Can't be blank
         box.value = typed;
+        fit();
         setDoc(`playerChar/${who}/charName`, typed);
         me["charName"] = typed;
     };
