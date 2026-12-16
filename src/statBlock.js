@@ -10,6 +10,7 @@
  *   statBlockToPreset(parsed, picture) -> a Preset Token, with the stat block stored on it
  *   allyTokenKey(imgs.tokens)          -> the generic ally picture's key
  *   favoritesFromStatBlock(parsed, wholeSpells) -> spells and abilities for the monster's folder
+ *   open5eToParsed(creature), dandwikiToParsed(doc) -> the same shape from Open5e / a D&D Wiki page
  */
 
 const SIZES = ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"];
@@ -510,6 +511,184 @@ export function open5eToParsed(c)
     //A few monsters have a picture on Open5e (its link is relative to api.open5e.com)
     let picture = c?.illustration?.file_url ?? "";
     out.image = picture ? (picture.startsWith("http") ? picture : `https://api.open5e.com${picture.startsWith("/") ? "" : "/"}${picture}`) : null;
+    return out;
+}
+
+/**
+ * The page name from a D&D Wiki link ("https://www.dandwiki.com/wiki/Watcher_(5e_Creature)" ->
+ * "Watcher_(5e_Creature)"), or null if it isn't one.
+ */
+export function dandwikiPageFromLink(link)
+{
+    let text = String(link ?? "").trim();
+    let url;
+    try{url = new URL(text);}catch(error){return null;}
+    if(!/(^|\.)dandwiki\.com$/i.test(url.hostname)){return null;}
+    let page = url.searchParams.get("title") ?? (url.pathname.match(/^\/wiki\/(.+)$/)?.[1] ?? "");
+    try{page = decodeURIComponent(page);}catch(error){}
+    page = page.replace(/ /g, "_").trim();
+    return page ? page : null;
+}
+
+/**
+ * A D&D Wiki creature page (its article HTML, as the import Worker's /dandwiki gives it) -> the
+ * same object parseStatBlock returns. `doc` is that HTML parsed into a document (DOMParser), so
+ * this file still needs no page of its own. The wiki works out HP, saves and skills itself, so
+ * this reads the finished numbers from the page rather than the wiki's template.
+ */
+export function dandwikiToParsed(doc, title = "")
+{
+    let out = {abilities: {}, spellcasting: [], traits: [], actions: [], bonusActions: [], reactions: [], legendaryActions: [], lairActions: [], unsorted: []};
+    let text = (node) => String(node?.textContent ?? "").replace(/\s+/g, " ").trim();
+    let root = doc.querySelector(".mw-parser-output") ?? doc.body ?? doc;
+
+    //The stat block is the table cell with "Armor Class" in it; the description is the cell beside it
+    let cell = [...root.querySelectorAll("td")].find((td) => /Armor Class/.test(td.textContent) && td.querySelector("p")) ?? root;
+    let side = cell.nextElementSibling?.tagName == "TD" ? cell.nextElementSibling : null;
+
+    out.name = text(root.querySelector("h2 .mw-headline")) || String(title).replace(/_/g, " ").replace(/\s*\([^)]*\)\s*$/, "").trim();
+
+    //Lines of a paragraph, split at its line breaks, each kept as nodes so bold labels can be found
+    let lines = (p) =>
+    {
+        let found = [[]];
+        for(let node of p.childNodes)
+        {
+            if(node.nodeName == "BR"){found.push([]);}
+            else{found.at(-1).push(node);}
+        }
+        return found.filter((nodes) => nodes.some((n) => text(n) != ""));
+    };
+    let lineText = (nodes) => nodes.map((n) => n.textContent).join("").replace(/\s+/g, " ").trim();
+
+    let labels =
+    {
+        "armor class": (v) => {out.ac = (v.match(/\d+/) ?? [""])[0]; out.acNote = v.replace(/^\d+\s*/, "").replace(/^\(|\)$/g, "");},
+        "hit points": (v) => {out.hp = (v.match(/\d+/) ?? [""])[0]; out.hitDice = (v.match(/\d+d\d+(?:\s?[+-]\s?\d+)?/)?.[0] ?? "").replace(/\s/g, "");},
+        "speed": (v) => {out.speed = v;},
+        "saving throws": (v) => {out.savingThrows = v;},
+        "skills": (v) => {out.skills = v;},
+        "proficiency bonus": (v) => {out.proficiency = v;},
+        "damage vulnerabilities": (v) => {out.damageVulnerabilities = v;},
+        "damage resistances": (v) => {out.damageResistances = v;},
+        "damage immunities": (v) => {out.damageImmunities = v;},
+        "condition immunities": (v) => {out.conditionImmunities = v;},
+        "senses": (v) => {out.senses = v;},
+        "languages": (v) => {out.languages = v;},
+        "challenge": (v) => {out.cr = v.split(/\s|\(/)[0];},
+        "level": (v) => {out.cr = v.split(/\s|\(/)[0];}
+    };
+
+    //An ability ("Punch. Melee Weapon Attack. ...") from a line that starts with a bold name
+    //(the wiki writes it bold, or bold inside italics); null if the line doesn't
+    let ability = (nodes) =>
+    {
+        let first = nodes.find((n) => text(n) != "");
+        let bold = first?.nodeName == "B" || first?.nodeName == "STRONG" ? first : first?.querySelector?.("b, strong");
+        if(!bold){return null;}
+        let all = lineText(nodes);
+        let label = text(bold);
+        if(!all.startsWith(label)){return null;} //The bold name has to start the line
+        let name = label.replace(/[.:]\s*$/, "").trim();
+        if(!name){return null;}
+        return {name, description: all.slice(label.length).replace(/^[\s.:]+/, "").trim()};
+    };
+
+    let section = "traits";
+    let lists = {"actions": "actions", "bonus actions": "bonusActions", "reactions": "reactions", "legendary actions": "legendaryActions", "lair actions": "lairActions"};
+    let sizeLine = new RegExp(`^(${SIZES.join("|")})\\s+([^,]+?)(?:,\\s*(.+))?$`, "i");
+
+    for(let el of cell.children)
+    {
+        let tag = el.tagName;
+
+        if(/^H[2-6]$/.test(tag))
+        {
+            let heading = text(el).toLowerCase();
+            if(lists[heading]){section = lists[heading];}
+            continue;
+        }
+
+        if(tag == "TABLE") //The ability scores: STR DEX ... over "10 (+0)" ...
+        {
+            let heads = [...el.querySelectorAll("th")].map(text);
+            let values = [...el.querySelectorAll("tr")].at(-1)?.querySelectorAll("td") ?? [];
+            heads.forEach((head, k) =>
+            {
+                let key = ABILITIES[head.toUpperCase()];
+                let m = text(values[k]).match(/^(\d+)\s*\(?([+−-]\d+)?\)?/);
+                if(!key || !m){return;}
+                let score = parseInt(m[1]);
+                out.abilities[key] = {score, mod: m[2] ? m[2].replace("−", "-") : signed(Math.floor((score - 10) / 2))};
+            });
+            continue;
+        }
+
+        if(tag != "P" && tag != "UL" && tag != "DL"){continue;}
+
+        //"Medium humanoid, lawful evil"
+        let whole = text(el);
+        let size = whole.match(sizeLine);
+        if(size && out.size === undefined && tag == "P" && el.querySelector("i") && !el.querySelector("b"))
+        {
+            out.size = size[1];
+            out.type = size[2].trim();
+            out.alignment = (size[3] ?? "").trim();
+            continue;
+        }
+
+        //The header: "Armor Class 15 (natural armor)", "Hit Points 27 (5d8 + 5)", ...
+        if(section == "traits" && tag == "P")
+        {
+            let header = lines(el).map((nodes) =>
+            {
+                let first = nodes.find((n) => text(n) != "");
+                let label = first?.nodeName == "B" ? text(first).toLowerCase() : null;
+                return label && labels[label] ? {label, value: lineText(nodes).slice(text(first).length).trim()} : null;
+            });
+
+            if(header.length > 0 && header.every(Boolean))
+            {
+                for(let {label, value} of header){labels[label](value);}
+                continue;
+            }
+        }
+
+        //Traits and actions, line by line (the wiki often puts several in one paragraph). A line
+        //without a bold name belongs to the ability before it (a spell list, a second paragraph);
+        //with none before it, it's kept in unsorted. "At will: ..." lines also go in the spell list.
+        let rows = tag == "P" ? lines(el) : [...el.querySelectorAll("li, dd")].map((item) => [...item.childNodes]);
+        for(let nodes of rows)
+        {
+            let found = ability(nodes);
+            if(found){out[section].push(found); continue;}
+
+            let item = lineText(nodes).replace(/^[-•]\s*/, "");
+            if(!item || /can take \d+ legendary actions/i.test(item)){continue;} //(the usual legendary actions intro)
+            let previous = out[section].at(-1);
+            let spells = parseSpellLine(item);
+            if(spells && (!previous || /spellcasting/i.test(previous.name))){out.spellcasting.push(spells);}
+            if(previous){previous.description = `${previous.description}\n${item}`.trim();}
+            else{out.unsorted.push(item);}
+        }
+    }
+
+    //The description and picture beside the stat block
+    if(side)
+    {
+        out.description = [...side.children].filter((el) => el.tagName == "P").map(text).filter(Boolean).join("\n\n");
+        let picture = side.querySelector("img")?.getAttribute("src") ?? "";
+        out.image = picture ? new URL(picture, "https://www.dandwiki.com").href : null;
+    }
+    else
+    {
+        out.description = "";
+        out.image = null;
+    }
+
+    for(let key of ["cr", "size", "type", "alignment", "ac", "acNote", "hp", "hitDice", "speed", "proficiency", "savingThrows", "skills", "damageVulnerabilities", "damageResistances", "damageImmunities", "conditionImmunities", "senses", "languages"]){out[key] ??= "";}
+    out.environments = [];
+    out.source = "D&D Wiki";
     return out;
 }
 

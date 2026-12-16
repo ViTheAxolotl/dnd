@@ -26,7 +26,7 @@ import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, up
 import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
 import { openSkillTreeManager } from './skillTreeManage.js';
-import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink } from './statBlock.js';
+import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink, dandwikiPageFromLink, dandwikiToParsed } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
 
@@ -1983,6 +1983,8 @@ async function syncFirebaseLogins()
 
 /** The stat block relay (statblock-worker.js on Cloudflare Workers): loads WorldAnvil blocks by link. Put your Worker's address here. */
 const STATBLOCK_RELAY = "https://statblock.vitheaxolotl.workers.dev";
+/** The import Worker (workers/ddb-import-worker.js): loads D&D Wiki creature pages and their pictures. */
+const IMPORT_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
 const OPEN5E = "https://api.open5e.com/v2/creatures/";
 
 /**
@@ -1999,12 +2001,12 @@ function handlePasteStatBlock()
     let screen = document.createElement("div");
     screen.id = "statPasteScreen";
 
-    // --- Load a WorldAnvil block by link (through the relay) ---
-    let linkSection = campaignSection("Load from a WorldAnvil link");
+    // --- Load a WorldAnvil block or a D&D Wiki creature by link (through the Workers) ---
+    let linkSection = campaignSection("Load from a WorldAnvil or D&D Wiki link");
     let linkLine = document.createElement("div");
     linkLine.classList = "campaignLine";
     let linkInput = document.createElement("input");
-    linkInput.placeholder = "https://www.worldanvil.com/block/1191121";
+    linkInput.placeholder = "https://www.worldanvil.com/block/1191121 or https://www.dandwiki.com/wiki/Watcher_(5e_Creature)";
     linkInput.id = "statLinkInput";
     let linkBtn = makeRowButton("Load");
     linkLine.appendChild(linkInput);
@@ -2172,8 +2174,10 @@ function handlePasteStatBlock()
 
     let loadLink = async () =>
     {
+        let wikiPage = dandwikiPageFromLink(linkInput.value);
+        if(wikiPage){return loadWiki(wikiPage);}
         let id = blockIdFromLink(linkInput.value);
-        if(!id){linkStatus("That doesn't look like a WorldAnvil block link (…/block/1234567).", true); return;}
+        if(!id){linkStatus("That doesn't look like a WorldAnvil block link (…/block/1234567) or a D&D Wiki page (dandwiki.com/wiki/…).", true); return;}
         if(STATBLOCK_RELAY.includes("YOUR-NAME")){linkStatus("Set STATBLOCK_RELAY (just above the Paste Stat Block code in src/dmSite.js) to your Worker's address first.", true); return;}
 
         linkBtn.disabled = true;
@@ -2190,6 +2194,36 @@ function handlePasteStatBlock()
             monster.image = data.image ?? null; //A picture the block's author uploaded, if any
             if(!monster.name || (!monster.hp && !monster.ac)){linkStatus("Loaded, but couldn't sort it. The text is in the paste box below: check it and click Sort it.", true); return;}
             linkStatus(`Loaded block ${id}.`);
+            show(monster, "Sorted. Check the details below, then save.");
+        }
+
+        catch(error)
+        {
+            console.error(error);
+            linkStatus(`Couldn't load it: ${error.message}`, true);
+        }
+
+        finally{linkBtn.disabled = false;}
+    };
+
+    //A D&D Wiki creature page, read from the page the wiki shows (it works out HP, saves and skills itself)
+    let loadWiki = async (page) =>
+    {
+        linkBtn.disabled = true;
+        linkStatus("Loading from D&D Wiki…");
+
+        try
+        {
+            let response = await fetch(`${IMPORT_RELAY}/dandwiki?page=${encodeURIComponent(page)}`);
+            let data = await response.json().catch(() => ({}));
+            if(!response.ok || !data.html){throw new Error(data.error ?? `The import Worker answered ${response.status}.`);}
+
+            let doc = new DOMParser().parseFromString(data.html, "text/html");
+            let monster = dandwikiToParsed(doc, data.title ?? page);
+            if(!monster.name || (!monster.hp && !monster.ac)){linkStatus("Loaded, but that page doesn't have a creature stat block on it.", true); return;}
+            //Its picture comes through the same Worker, which only fetches pictures shown on that page
+            if(monster.image){monster.imageRelay = `${IMPORT_RELAY}/dandwiki?page=${encodeURIComponent(page)}&image=${encodeURIComponent(monster.image)}`;}
+            linkStatus(`Loaded ${data.title ?? page} from D&D Wiki.`);
             show(monster, "Sorted. Check the details below, then save.");
         }
 
@@ -2282,7 +2316,7 @@ async function saveMonsterPicture(parsed)
     let key = `${camelKey(parsed.name, "monster")}-`;
     if(imgs["tokens"]?.[key]){return {key, uploaded: false};}
 
-    let response = await fetch(`${STATBLOCK_RELAY}/image?url=${encodeURIComponent(parsed.image)}`);
+    let response = await fetch(parsed.imageRelay ?? `${STATBLOCK_RELAY}/image?url=${encodeURIComponent(parsed.image)}`);
     if(!response.ok)
     {
         let data = await response.json().catch(() => ({}));
