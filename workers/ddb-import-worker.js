@@ -17,8 +17,9 @@
  * Or with Wrangler: `npx wrangler deploy workers/ddb-import-worker.js --name ddb-import --compatibility-date 2024-11-01`
  */
 
-/** Pages allowed to use this Worker. */
-const ALLOWED_ORIGINS = ["https://dnd.axol-apps.com", "https://vitheaxolotl.github.io"];
+/** Pages allowed to use this Worker: axol-apps.com and any of its subdomains (dnd., sheets., ...), GitHub Pages, and local testing. */
+const ALLOWED_ORIGINS = ["https://vitheaxolotl.github.io"];
+const AXOL_APPS = /^https:\/\/([a-z0-9-]+\.)*axol-apps\.com$/i;
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 const DDB_CHARACTER = "https://character-service.dndbeyond.com/character/v5/character/";
@@ -27,9 +28,9 @@ export default {
     async fetch(request)
     {
         let origin = request.headers.get("Origin") ?? "";
-        let allowed = ALLOWED_ORIGINS.includes(origin) || LOCAL.test(origin);
+        let allowed = ALLOWED_ORIGINS.includes(origin) || AXOL_APPS.test(origin) || LOCAL.test(origin);
         let cors = {
-            "Access-Control-Allow-Origin": allowed ? origin : ALLOWED_ORIGINS[0],
+            "Access-Control-Allow-Origin": allowed ? origin : "https://dnd.axol-apps.com",
             "Access-Control-Allow-Methods": "GET, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type",
             "Vary": "Origin"
