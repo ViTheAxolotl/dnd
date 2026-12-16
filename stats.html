@@ -43,6 +43,9 @@
 
     <p id="sheetOwnerNote" class="sheetOwnerNote" hidden></p>
     <div id = "story" class = "bg-oak text-parchment center stats" style="margin: 0px; border: none; min-width:1800px; background-size: 100% 100%; -webkit-text-size-adjust: none;">
+      <div class="sheetTopButtons">
+        <button id="importSheetBtn" class="gridButton" type="button" title="Replace this sheet with one from D&amp;D Beyond, Roll20 or a PDF. Current HP, used spell slots, hit dice, the skill tree and notes are kept, and you'll see what changes first.">Import Sheet</button>
+      </div>
       <table style="width: 100%; margin-bottom: 10px;" class="statSheet paper">
         <tbody>
           <tr>
@@ -443,12 +446,6 @@
       <div class="paper">
         <h6>Infusion & Other:</h6>
         <textarea class="stat" id="infusion" style="width: 70%; height: 1000px; padding: 10px;"></textarea>
-      </div>
-
-      <!-- Import a sheet from D&D Beyond, Roll20 or a PDF (sheetImport.js) -->
-      <div class="paper sheetImportBar">
-        <button id="importSheetBtn" class="gridButton" type="button">Import Sheet</button>
-        <p class="sheetImportNote">Replaces this sheet with one made elsewhere. Current HP, used spell slots, hit dice, the skill tree and notes are kept. You'll see what changes first.</p>
       </div>
     </div>
 
