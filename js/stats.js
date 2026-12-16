@@ -351,7 +351,7 @@ function setUpNameBox()
 }
 
 /**
- * "Import from D&D Beyond, Roll20 or PDF" at the bottom of the sheet: replaces this character's
+ * "Import Sheet" at the bottom of the sheet: replaces this character's
  * sheet with one made elsewhere (sheetImport.js shows what changes first), then redraws.
  */
 function setUpImport()

@@ -3199,7 +3199,7 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 
 /* ---- Import a character sheet (sheetImport.js): the bar at the bottom of the sheet and its popups ---- */
 .sheetImportBar { margin-top: 10px; padding: 16px; text-align: center; }
-.sheetImportBar .gridButton { width: auto; min-width: 360px; padding: 0 24px; font-size: 1.3rem; }
+.sheetImportBar .gridButton { width: auto; min-width: 180px; padding: 0 24px; font-size: 1.3rem; }
 .sheetImportNote { margin: 8px 0 0; color: var(--ink-soft); text-indent: 0; }
 .importBox { text-align: left; }
 .importPart { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--brass-dim); border-radius: 6px; background: var(--oak-deep); }
