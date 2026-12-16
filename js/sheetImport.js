@@ -1,0 +1,337 @@
+/**
+ * sheetImport.js — "Import" for character sheets made on D&D Beyond, Roll20 or a 5e PDF.
+ * Used by the character sheet (stats.html, at the bottom) and the Account page (each
+ * character's Import button, and Import new).
+ *
+ *   let result = await runImport({character, isNew});
+ *   -> null if they cancelled, else {stats, charName}: the character's new stats/ and name,
+ *      ready to save (saveImport does that for a character under a database path).
+ *
+ * Steps: a popup asks for a D&D Beyond link or a file (.json or .pdf), reads it
+ * (sheetImportParse.js turns it into this site's fields), then shows what will change and
+ * saves nothing until they press Import.
+ *
+ * D&D Beyond links go through the import Worker (workers/ddb-import-worker.js), because
+ * browsers can't read D&D Beyond's character data from another site. The character has to be
+ * Public on D&D Beyond. PDFs are read in the browser with PDF.js (loaded only when needed).
+ */
+
+"use strict";
+import { showPopup, findSpellIn, findSpell, SPELL_SERVICE, mergeSpells, setDoc } from './viMethods.js';
+import { sanitizeRich } from './richText.js';
+import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
+
+/** The Cloudflare Worker that fetches a public D&D Beyond character (workers/ddb-import-worker.js). */
+export const DDB_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
+
+/** PDF.js, from a CDN, only loaded when someone imports a PDF. */
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs";
+const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs";
+
+/**
+ * The whole import: pick a source, read it, preview, confirm.
+ *   character  the character as saved (with stats/ and skillBonus/), or a blank one
+ *   isNew      true when this makes a new character (only changes the wording)
+ */
+export async function runImport({character, isNew = false} = {})
+{
+    let data = await pickSource(isNew);
+    if(!data){return null;}
+
+    let levels = await spellLevels(data.spells ?? []);
+    let result = buildStats(character ?? {}, data, (name) => levels[name.toLowerCase()] ?? null);
+    for(let id of RICH_FIELDS){result.stats[id] = result.stats[id] ? sanitizeRich(result.stats[id]) : "";}
+
+    let ok = await showPopup({
+        title: isNew ? `Make ${data.name || "this character"}?` : `Import ${data.name || "this character"}?`,
+        html: previewHtml(character, data, result, isNew),
+        boxClass: "importPreview",
+        buttons: [{label: "Cancel", value: false}, {label: isNew ? "Make character" : "Import", value: true, primary: true}]
+    });
+    if(!ok){return null;}
+    return {stats: result.stats, charName: data.name};
+}
+
+/**
+ * Saves an import over a character: its stats, its name, and its token's AC and HP (both the
+ * token kept with the character and, if it's on the map, the map's copy).
+ *   base      the character's path, e.g. "playerChar/Jane" or "campaigns/drunk/playerChar/Jane"
+ *   mapBase   the map's path for its token, e.g. "currentMap/Jane" (null if it isn't on the map)
+ */
+export async function saveImport(base, character, result, mapBase = null)
+{
+    await setDoc(`${base}/stats`, result.stats);
+    if(result.charName){await setDoc(`${base}/charName`, result.charName);}
+
+    for(let id of ["AC", "maxHp", "currentHp"])
+    {
+        if(character?.["token"]){await setDoc(`${base}/token/${id}`, result.stats[id]);}
+        if(mapBase){await setDoc(`${mapBase}/${id}`, result.stats[id]);}
+    }
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Choosing what to import                                                             *
+ * ------------------------------------------------------------------------------------ */
+
+/**
+ * The first popup: a D&D Beyond link, or a .json / .pdf file. Stays open while it reads, and
+ * shows any problem there so they can try something else. Resolves with sheet data, or null.
+ */
+function pickSource(isNew)
+{
+    let doc = document;
+    try{if(window.top.document.body){doc = window.top.document;}}catch(e){}
+
+    return new Promise((resolve) =>
+    {
+        let el = (tag, cls, text) => {let e = doc.createElement(tag); if(cls){e.className = cls;} if(text != undefined){e.textContent = text;} return e;};
+        let backdrop = el("div", "popupBackdrop");
+        let box = el("div", "popupBox importBox");
+        box.setAttribute("role", "dialog");
+        box.appendChild(el("h3", "popupTitle", isNew ? "Import a new character" : "Import a character sheet"));
+        box.appendChild(el("p", "popupMessage", isNew
+            ? "Makes a new character from a sheet on D&D Beyond, Roll20 or a PDF. You'll see it before it's made."
+            : "Replaces this sheet with one from D&D Beyond, Roll20 or a PDF. Current HP, used spell slots, hit dice left, death saves, the skill tree, notes and the token are kept. You'll see what changes before anything is saved."));
+
+        //D&D Beyond link
+        let linkPart = el("div", "importPart");
+        linkPart.appendChild(el("h5", "", "D&D Beyond link"));
+        let linkLine = el("div", "campaignLine");
+        let link = el("input", "popupInput");
+        link.type = "url";
+        link.placeholder = "https://www.dndbeyond.com/characters/12345678";
+        let fetchBtn = el("button", "gridButton popupPrimary", "Get character");
+        linkLine.appendChild(link);
+        linkLine.appendChild(fetchBtn);
+        linkPart.appendChild(linkLine);
+        linkPart.appendChild(el("p", "importHint", "The character has to be Public: on D&D Beyond open the character, then Settings (the gear) → Character Privacy → Public."));
+        box.appendChild(linkPart);
+
+        //File
+        let filePart = el("div", "importPart");
+        filePart.appendChild(el("h5", "", "Or a file"));
+        let file = el("input", "importFile");
+        file.type = "file";
+        file.accept = ".json,.pdf,application/json,application/pdf";
+        filePart.appendChild(file);
+        let hint = el("div", "importHint");
+        hint.innerHTML = "<b>D&amp;D Beyond:</b> the character's <i>Export to PDF</i> file, or its JSON.<br>" +
+            "<b>Roll20:</b> a character JSON from the VTT Enhancement Suite browser extension (or a Roll20 API export script). Roll20 can't export sheets on its own.<br>" +
+            "<b>Any other</b> filled-in fillable 5e character sheet PDF.";
+        filePart.appendChild(hint);
+        box.appendChild(filePart);
+
+        let status = el("p", "campaignStatus importStatus");
+        box.appendChild(status);
+
+        let row = el("div", "popupButtons");
+        let cancel = el("button", "gridButton", "Cancel");
+        row.appendChild(cancel);
+        box.appendChild(row);
+
+        let busy = false;
+        let say = (text, isError) => {status.textContent = text; status.classList.toggle("error", !!isError);};
+        let close = (value) => {doc.removeEventListener("keydown", keys, true); backdrop.remove(); resolve(value);};
+        let keys = (e) =>
+        {
+            if(e.key == "Escape" && !busy){e.preventDefault(); e.stopPropagation(); close(null);}
+            else if(e.key == "Enter" && doc.activeElement == link){e.preventDefault(); fetchBtn.click();}
+        };
+        let run = async (job, waiting) =>
+        {
+            if(busy){return;}
+            busy = true;
+            fetchBtn.disabled = true;
+            file.disabled = true;
+            say(waiting);
+            try
+            {
+                let data = await job();
+                close(data);
+            }
+            catch(error)
+            {
+                console.error(error);
+                say(error?.message ?? String(error), true);
+            }
+            finally
+            {
+                busy = false;
+                fetchBtn.disabled = false;
+                file.disabled = false;
+            }
+        };
+
+        fetchBtn.onclick = () =>
+        {
+            let id = dndBeyondId(link.value);
+            if(!id){say("Paste the character's link from D&D Beyond (it has /characters/ and a number in it).", true); return;}
+            run(() => fromDndBeyondLink(id), "Getting the character from D&D Beyond...");
+        };
+        file.onchange = () =>
+        {
+            let chosen = file.files?.[0];
+            if(!chosen){return;}
+            run(() => readFile(chosen), `Reading ${chosen.name}...`).finally(() => {file.value = "";});
+        };
+        cancel.onclick = () => {if(!busy){close(null);}};
+        backdrop.onclick = (e) => {if(e.target == backdrop && !busy){close(null);}};
+
+        backdrop.appendChild(box);
+        doc.body.appendChild(backdrop);
+        doc.addEventListener("keydown", keys, true);
+        link.focus();
+    });
+}
+
+/** A public D&D Beyond character, through the import Worker. */
+async function fromDndBeyondLink(id)
+{
+    let response;
+    try{response = await fetch(`${DDB_RELAY}/character?id=${encodeURIComponent(id)}`);}
+    catch(error){throw new Error("Couldn't reach the D&D Beyond import service. Try again, or use Export to PDF on D&D Beyond and import the PDF.");}
+
+    let json = await response.json().catch(() => null);
+    if(!response.ok || json?.success === false)
+    {
+        if(response.status == 403 || response.status == 401){throw new Error("D&D Beyond says this character is private. Set it to Public (Settings → Character Privacy) and try again.");}
+        if(response.status == 404){throw new Error("D&D Beyond doesn't have a character with that link. Check the number in it.");}
+        throw new Error(json?.error ?? json?.message ?? `D&D Beyond answered ${response.status}. Try again, or import its PDF instead.`);
+    }
+    if(!isDndBeyond(json)){throw new Error("D&D Beyond sent something that isn't a character. Try again, or import its PDF instead.");}
+    return fromDndBeyond(json);
+}
+
+/** A .json (D&D Beyond or Roll20) or .pdf (5e sheet) file. */
+async function readFile(file)
+{
+    let isPdf = /\.pdf$/i.test(file.name) || file.type == "application/pdf";
+    if(isPdf){return fromPdfFields(await pdfFields(file));}
+    if(file.size > 20 * 1024 * 1024){throw new Error("That file is too big to be a character sheet.");}
+    return fromJsonText(await file.text());
+}
+
+/** Every form field in a PDF: {name: text, or true / false for checkboxes}, in page order. */
+async function pdfFields(file)
+{
+    let pdfjs;
+    try
+    {
+        pdfjs = await import(PDFJS);
+        pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    }
+    catch(error){throw new Error("Couldn't load the PDF reader. Check your internet connection and try again.");}
+
+    let pdf;
+    try{pdf = await pdfjs.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;}
+    catch(error){throw new Error("That file couldn't be opened as a PDF.");}
+
+    let fields = {};
+    for(let n = 1; n <= pdf.numPages; n++)
+    {
+        let page = await pdf.getPage(n);
+        for(let a of await page.getAnnotations())
+        {
+            if(a.subtype != "Widget" || !a.fieldName){continue;}
+            let value;
+            if(a.checkBox || a.radioButton){value = a.fieldValue != null && a.fieldValue !== "Off" && (a.exportValue == null || a.fieldValue == a.exportValue || a.checkBox);}
+            else if(Array.isArray(a.fieldValue)){value = a.fieldValue.join(", ");}
+            else{value = String(a.fieldValue ?? "").replace(/\r\n?/g, "\n");}
+            if(fields[a.fieldName] === undefined || fields[a.fieldName] === "" || fields[a.fieldName] === false){fields[a.fieldName] = value;}
+        }
+    }
+    pdf.destroy();
+
+    if(Object.keys(fields).length == 0)
+    {
+        throw new Error("This PDF has no form fields (it may have been printed or \"flattened\"). Export the sheet again as a fillable PDF, or use a D&D Beyond link or JSON.");
+    }
+    return fields;
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Spell levels                                                                        *
+ * ------------------------------------------------------------------------------------ */
+
+/** The site's spell list: the dashboard's if it's loaded, else the file + the shared list. */
+async function spellList()
+{
+    try
+    {
+        let loaded = window.top.parent.wholeSpells;
+        if(loaded && Object.keys(loaded).length){return loaded;}
+    }
+    catch(e){}
+
+    let list = await fetch("src/spells.json").then((r) => r.json()).catch(() => ({}));
+    try{mergeSpells(list, await fetch(`${SPELL_SERVICE}/spells`).then((r) => r.ok ? r.json() : {}));}catch(e){}
+    return list;
+}
+
+/**
+ * The level of every spell the source didn't give one for ({lower-case name: level}): from the
+ * site's list, else looked up through the spell Worker (Open5e). Unknown ones are left out.
+ */
+async function spellLevels(spells)
+{
+    let missing = spells.filter((s) => s.level === null || s.level === undefined);
+    if(missing.length == 0){return {};}
+
+    let list = await spellList();
+    let levels = {};
+    let lookUp = [];
+    for(let s of missing)
+    {
+        let found = findSpellIn(list, s.name);
+        if(found){levels[s.name.toLowerCase()] = parseInt(found.level);}
+        else{lookUp.push(s.name);}
+    }
+
+    await Promise.all(lookUp.slice(0, 40).map(async (name) =>
+    {
+        try
+        {
+            let found = await findSpell(name, list);
+            if(found){levels[name.toLowerCase()] = parseInt(found.level);}
+        }
+        catch(e){}
+    }));
+    return levels;
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Preview                                                                             *
+ * ------------------------------------------------------------------------------------ */
+
+function previewHtml(character, data, result, isNew)
+{
+    let e = escapeHtml;
+    let rows = [["Name", character?.["charName"] ?? "", data.name ?? ""], ...result.changes];
+    let html = `<p class="importFrom">From <b>${e(data.source)}</b></p>`;
+
+    if(isNew)
+    {
+        html += `<table class="importChanges"><tbody>`;
+        for(let [label, , after] of rows){html += `<tr><th>${e(label)}</th><td>${e(after) || "<i>none</i>"}</td></tr>`;}
+        html += `</tbody></table>`;
+    }
+    else
+    {
+        html += `<table class="importChanges"><thead><tr><th></th><th>Now</th><th>After import</th></tr></thead><tbody>`;
+        for(let [label, before, after] of rows)
+        {
+            let same = String(before) == String(after);
+            html += `<tr class="${same ? "same" : "changed"}"><th>${e(label)}</th><td>${e(before) || "<i>blank</i>"}</td><td>${e(after) || "<i>blank</i>"}</td></tr>`;
+        }
+        html += `</tbody></table>`;
+        html += `<p class="importNote"><b>Also replaced:</b> saving throws and skills, attacks, coins, equipment, proficiencies &amp; languages, features &amp; traits, personality, appearance, backstory, allies and treasure.</p>`;
+        html += `<p class="importNote"><b>Kept:</b> current HP (lowered to the new maximum if it's above it), temp HP, used spell slots, hit dice left, death saves, inspiration, Infusion &amp; Other, skill tree (its bonuses are added on top), notes, favorites and the token.</p>`;
+    }
+
+    if(result.warnings.length)
+    {
+        html += `<div class="importWarnings"><b>Check these:</b><ul>${result.warnings.map((w) => `<li>${e(w)}</li>`).join("")}</ul></div>`;
+    }
+    return html;
+}

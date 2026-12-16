@@ -19,6 +19,7 @@
 import { DM_LOGIN, toTitleCase, setDoc, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
 import { openSpellEditor, shareSpell } from './spellEditor.js';
 import { richEditors, alignBottoms, richHtml, isRich } from './richText.js';
+import { runImport, saveImport } from './sheetImport.js';
 
 //The big multi-line boxes (Features, Equipment, Backstory...) get the formatting toolbar
 richEditors("textarea.stat");
@@ -312,6 +313,7 @@ function init()
     document.getElementById("initLabel").oncontextmenu = function(e) {e.preventDefault(); handleRightClickRoll(e, "init");};
 
     setUpNameBox();
+    setUpImport();
     document.getElementById('add-hd').onclick = addNewHD;
     document.getElementById('remove-hd').onclick = removeRecentHD;
     loadMulticlassHitDice();
@@ -338,6 +340,36 @@ function setUpNameBox()
         me["charName"] = typed;
     };
     submitOnEnterBox(box);
+}
+
+/**
+ * "Import from D&D Beyond, Roll20 or PDF" at the bottom of the sheet: replaces this character's
+ * sheet with one made elsewhere (sheetImport.js shows what changes first), then redraws.
+ */
+function setUpImport()
+{
+    let button = document.getElementById("importSheetBtn");
+    if(!button){return;}
+    button.onclick = async () =>
+    {
+        autosaveNow(); //Anything typed but not saved yet goes in first, so the preview shows it
+        button.disabled = true;
+        try
+        {
+            let me = parent.wholeChar?.[who];
+            if(!me){return;}
+            let result = await runImport({character: me});
+            if(!result){return;}
+            await saveImport(`playerChar/${who}`, me, result, parent.wholeDB?.[who] ? `currentMap/${who}` : null);
+            location.reload(); //Fills every box again from the new sheet
+        }
+        catch(error)
+        {
+            console.error(error);
+            showPopup({title: "Import failed", message: `The sheet couldn't be saved: ${error?.message ?? error}`});
+        }
+        finally{button.disabled = false;}
+    };
 }
 
 /** Enter in a one-line box saves it (by leaving the box). */

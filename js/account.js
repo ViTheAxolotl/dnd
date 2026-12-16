@@ -8,6 +8,8 @@
  *   - In every campaign they can make a new character (e.g. a backup for when one dies),
  *     open its Sheet (sheet.html) or set up its Token (selection.html), rename it, or delete
  *     a backup (never the one they're playing there).
+ *   - Import (sheetImport.js) replaces a character's sheet with one from D&D Beyond, Roll20 or
+ *     a PDF; Import new makes a new character from one.
  * Change Password: the new password twice (they're already signed in, so no old one).
  *
  * Data: campaigns/<id>/players/<login>      the character they play there
@@ -19,6 +21,7 @@
 import { get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { updatePassword, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
 import { toTitleCase, auth, database, setDoc, deleteDoc, login, character, campaign, DM_LOGIN, holdCampaignReload, blankCharacter, sampleStats, isValidKey, submitOnEnter } from './viMethods.js';
+import { runImport, saveImport } from './sheetImport.js';
 
 holdCampaignReload(); //This page switches characters itself, then moves on
 
@@ -127,8 +130,17 @@ function campaignCard(id)
         try{await newCharacter(id, nameInput.value, say);}
         finally{make.disabled = false;}
     });
+    let importNew = button("Import new", async () =>
+    {
+        importNew.disabled = true;
+        try{await importNewCharacter(id, say);}
+        catch(error){console.error(error); say(`Couldn't import: ${error?.message ?? error}`, true);}
+        finally{importNew.disabled = false;}
+    });
+    importNew.title = "Make a new character from a D&D Beyond, Roll20 or PDF sheet";
     line.appendChild(nameInput);
     line.appendChild(make);
+    line.appendChild(importNew);
     submitOnEnter(line, make);
     card.insertBefore(line, card.lastChild);
     return card;
@@ -169,6 +181,15 @@ function characterRow(id, key, say)
     let where = `campaign=${encodeURIComponent(id)}&char=${encodeURIComponent(key)}`;
     buttons.appendChild(button("Sheet", () => {window.location.href = `sheet.html?${where}`;}));
     buttons.appendChild(button("Token", () => {window.location.href = `selection.html?${where}`;}));
+    let importBtn = button("Import", async () =>
+    {
+        importBtn.disabled = true;
+        try{await importInto(id, key, say);}
+        catch(error){console.error(error); say(`Couldn't import: ${error?.message ?? error}`, true);}
+        finally{importBtn.disabled = false;}
+    });
+    importBtn.title = "Replace this sheet with one from D&D Beyond, Roll20 or a PDF";
+    buttons.appendChild(importBtn);
 
     buttons.appendChild(button("Rename", () =>
     {
@@ -214,8 +235,11 @@ function characterKey(name, chars)
     return key;
 }
 
-/** Makes a blank character in a campaign. In the live campaign with nobody played yet, it's played straight away. */
-async function newCharacter(id, typed, say)
+/**
+ * Makes a blank character in a campaign (or, with `stats`, one with that sheet: an import).
+ * In the live campaign with nobody played yet, it's played straight away.
+ */
+async function newCharacter(id, typed, say, stats = null)
 {
     let info = campaigns[id];
     let name = String(typed ?? "").replace(/[<>]/g, "").trim();
@@ -224,6 +248,7 @@ async function newCharacter(id, typed, say)
 
     let made = blankCharacter(key, sampleStats(info.chars));
     made["charName"] = name;
+    if(stats){made["stats"] = stats;}
     await setDoc(`campaigns/${id}/playerChar/${key}`, made);
     await setDoc(`campaigns/${id}/characters/${login}/${key}`, true);
 
@@ -236,6 +261,35 @@ async function newCharacter(id, typed, say)
     say(`Made ${name}.` + (id == campaign ? " Press Play when you want to switch to them." : ""));
     await loadCampaigns();
     draw();
+}
+
+/** Import: replaces one of their characters' sheets with one from D&D Beyond, Roll20 or a PDF. */
+async function importInto(id, key, say)
+{
+    let info = campaigns[id];
+    let base = `campaigns/${id}/playerChar/${key}`;
+    let current = (await get(ref(database, base))).val() ?? info.chars[key];
+    if(!current){say("That character doesn't exist any more.", true); return;}
+
+    let result = await runImport({character: current});
+    if(!result){return;}
+
+    let tokenId = current["token"]?.["id"];
+    let onMap = tokenId && isValidKey(tokenId) && (await get(ref(database, `campaigns/${id}/currentMap/${tokenId}`))).exists();
+    await saveImport(base, current, result, onMap ? `campaigns/${id}/currentMap/${tokenId}` : null);
+    say(`Imported ${result.charName || shown(info, key)}'s sheet.`);
+    await loadCampaigns();
+    draw();
+}
+
+/** Import new: makes a new character in a campaign from a D&D Beyond, Roll20 or PDF sheet. */
+async function importNewCharacter(id, say)
+{
+    let info = campaigns[id];
+    let blank = blankCharacter("New", sampleStats(info.chars));
+    let result = await runImport({character: blank, isNew: true});
+    if(!result){return;}
+    await newCharacter(id, result.charName || "Imported Character", say, result.stats);
 }
 
 /**

@@ -3196,3 +3196,29 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .charNameBox { width: 90%; font-size: 1.25rem; font-weight: bold; text-align: center; }
 .sheetOwnerNote { margin: 0; padding: 8px 12px; background: #5e3a1f; color: #fff3d0; font-weight: bold; text-align: center; text-indent: 0; }
 .skillDmNote { display: block; color: #e5b86b; font-weight: bold; }
+
+/* ---- Import a character sheet (sheetImport.js): the bar at the bottom of the sheet and its popups ---- */
+.sheetImportBar { margin-top: 10px; padding: 16px; text-align: center; }
+.sheetImportBar .gridButton { width: auto; min-width: 360px; padding: 0 24px; font-size: 1.3rem; }
+.sheetImportNote { margin: 8px 0 0; color: var(--ink-soft); text-indent: 0; }
+.importBox { text-align: left; }
+.importPart { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--brass-dim); border-radius: 6px; background: var(--oak-deep); }
+.importPart h5 { margin: 0 0 6px; color: #e6c77e; font-family: var(--font-display); }
+.importPart .campaignLine { justify-content: flex-start; flex-wrap: nowrap; margin: 0; }
+.importPart .campaignLine .popupInput { flex: 1; min-width: 0; margin: 0; }
+.importPart .campaignLine .gridButton { flex: none; width: auto; margin: 0; padding: 0 14px; }
+.importFile { display: block; width: 100%; margin: 4px 0; color: var(--parchment); }
+.importHint { margin: 6px 0 0; font-size: .92rem; color: var(--parchment-dim); text-indent: 0; }
+.importStatus { text-align: center; }
+.popupBox.importPreview { width: min(900px, 100%); }
+.importPreview .popupBody { text-align: left; }
+.importFrom { margin: 0 0 8px; text-align: center; }
+.importChanges { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: .95rem; }
+.importChanges th, .importChanges td { padding: 4px 8px; border-bottom: 1px solid var(--brass-dim); vertical-align: top; }
+.importChanges thead th { color: #e6c77e; }
+.importChanges tbody th { width: 24%; color: var(--parchment-dim); font-weight: normal; }
+.importChanges tr.changed td:last-child { color: #fff3d0; font-weight: bold; }
+.importChanges tr.same td { color: var(--parchment-dim); }
+.importNote { margin: 6px 0; font-size: .92rem; text-indent: 0; }
+.importWarnings { margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--brass); background: rgba(201, 162, 74, .12); }
+.importWarnings ul { margin: 4px 0 0; padding-left: 20px; }
