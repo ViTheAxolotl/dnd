@@ -2040,11 +2040,9 @@ function handlePasteStatBlock()
     line.classList = "campaignLine";
     let sortBtn = makeRowButton("Sort it");
     let saveBtn = makeRowButton("Save");
-    let backBtn = makeRowButton("Back", () => {window.location.reload();});
     saveBtn.disabled = true;
     line.appendChild(sortBtn);
     line.appendChild(saveBtn);
-    line.appendChild(backBtn);
     section.appendChild(line);
     let topStatus = campaignStatus(section);
     screen.appendChild(section);
@@ -2085,6 +2083,7 @@ function handlePasteStatBlock()
         if(preview.style.display == "none"){bottomStatus.innerHTML = "";}
     };
     div.appendChild(screen);
+    addDone(); //Done at the bottom goes back to the DM buttons, like every other tool
 
     box.oninput = () => {setSave(true);}; //Changed text needs sorting again
 
@@ -2148,7 +2147,9 @@ function handlePasteStatBlock()
             if(pictureNote){notes.push(pictureNote);}
             notes.push(`Folder <b>${parsed.name}</b> ${folder.created ? "created" : "updated"}: ${folder.spells} spell${folder.spells == 1 ? "" : "s"}, ${folder.abilities} abilit${folder.abilities == 1 ? "y" : "ies"}.`);
             if(folder.missing.length > 0){notes.push(`Not in the spell list or on Open5e, so left out: ${folder.missing.join(", ")}.`);}
+            notes.push("Going back to the DM buttons…");
             status(notes.join(" "));
+            wait(5, handleDone); //Time to read the notes above, then back to the start
         }
 
         catch(error)
