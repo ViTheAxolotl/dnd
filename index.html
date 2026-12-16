@@ -290,6 +290,14 @@
           </div>
 
           <div id = "sheet" style="display: none; -webkit-text-size-adjust: none;" draggable="false" class="center">
+            <!-- The character's portrait, above the sheet (mapControler.js showPortrait / uploadPortrait) -->
+            <div id="portraitArea">
+              <img id="portrait" alt="Character portrait" hidden/>
+              <div>
+                <label id="uploadLabel" for="uploadBTN">Upload New Portrait</label>
+                <input type="file" accept="image/*" id="uploadBTN">
+              </div>
+            </div>
             <iframe id="statSheet" class="stats.html" title="stats" style="-webkit-text-size-adjust: none; transform-origin:left top;" draggable="false"></iframe>
             <button name="zoomSheet" class = "gridButton inOrDe" style="color: white; height: 50px;">+</button>
 		        <button name="zoomSheet" class = "gridButton inOrDe" style="color: white; height: 50px;">-</button>
