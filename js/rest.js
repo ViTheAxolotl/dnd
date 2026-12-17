@@ -15,6 +15,7 @@
  * reminder for each class. Results go to the combat feed.
  */
 import { raceUsesToClear, raceInfo } from './raceUses.js';
+import { featUsesToClear, featInfo } from './featUses.js';
 import { setDoc, deleteDoc, showPopup, sendDiscordMessage, DM_LOGIN, campaignPlayers } from './viMethods.js';
 
 /** How long a DM's short-rest call waits for the player to open their dashboard. */
@@ -174,10 +175,10 @@ function remindersFor(classes, type)
 /** A number box with the dashboard's + and - buttons either side. */
 const stepper = (attrs) => `<span class="restStepper"><button type="button" class="inOrDe restStep" data-step="1">+</button><input type="number" ${attrs} min="0" step="1" value="0"><button type="button" class="inOrDe restStep" data-step="-1">-</button></span>`;
 
-/** The "Also comes back" list: the racial abilities first, then the class reminders. */
-const remindersHtml = (list, race = null) =>
+/** The "Also comes back" list: the racial abilities first, then feats, then the class reminders. */
+const remindersHtml = (list, race = null, feat = null) =>
 {
-    let items = (race ? [`<b>${esc(race.title)}:</b> ${esc(race.list)}.`] : []).concat(list);
+    let items = [race, feat].filter(Boolean).map((r) => `<b>${esc(r.title)}:</b> ${esc(r.list)}.`).concat(list);
     return items.length ? `<div class="restReminders"><p>Also comes back:</p><ul>${items.map((r) => `<li>${r}</li>`).join("")}</ul></div>` : "";
 };
 
@@ -265,6 +266,7 @@ async function shortRestPopup(who, fromDm)
 
     if(onlyWarlock && Object.keys(used).length){html += `<p class="restLine">Your used Pact Magic slots will come back.</p>`;}
     let raceShortLine = raceLine(who, "short");
+    let featShortLine = featLine(who, "short");
 
     if(canRecover)
     {
@@ -273,7 +275,7 @@ async function shortRestPopup(who, fromDm)
             + `</div>`;
     }
 
-    html += remindersHtml(remindersFor(classes.filter((c) => !(c.name == "Warlock" && onlyWarlock) && !(c.name == "Wizard" && canRecover)), "short"), raceShortLine);
+    html += remindersHtml(remindersFor(classes.filter((c) => !(c.name == "Warlock" && onlyWarlock) && !(c.name == "Wizard" && canRecover)), "short"), raceShortLine, featShortLine);
 
     let doc = popupDoc();
     let waiting = showPopup({title: `Short Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
@@ -353,7 +355,10 @@ async function shortRestPopup(who, fromDm)
     let slotNote = "";
     let raceShort = raceUsesToClear(s, "short");
     for(let key of raceShort){setDoc(`playerChar/${who}/stats/${key}`, false);}
-    let raceNote = raceShort.length ? `${[...new Set(raceShort.map((k) => raceInfo(s)?.abilities.find((a) => k.startsWith(`race-${a.id}-`))?.name).filter(Boolean))].join(", ")} uses back.` : "";
+    let featShort = featUsesToClear(s, "short");
+    for(let key of featShort){setDoc(`playerChar/${who}/stats/${key}`, false);}
+    let backNames = [...new Set([...raceShort.map((k) => raceInfo(s)?.abilities.find((a) => k.startsWith(`race-${a.id}-`))?.name), ...featShort.map((k) => featInfo(s)?.abilities.find((a) => k.startsWith(`feat-${a.id}-`))?.label)].filter(Boolean))];
+    let raceNote = backNames.length ? `${backNames.join(", ")} uses back.` : "";
     if(onlyWarlock && Object.keys(used).length)
     {
         for(let keys of Object.values(used)){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
@@ -394,6 +399,16 @@ function raceLine(who, type)
     return {title: info.title, list, many: names.length > 1};
 }
 
+/** {title: "Feats", list: "Lucky and Misty Step"} for the feat uses a rest brings back, or "". */
+function featLine(who, type)
+{
+    let info = featInfo(stats(who));
+    let names = [...new Set((info?.abilities ?? []).filter((a) => type == "long" || a.short).map((a) => a.label))];
+    if(!names.length){return "";}
+    let list = names.length == 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    return {title: info.title, list, many: names.length > 1};
+}
+
 const raceHtml = (r) => r ? `<p class="restLine"><b>${esc(r.title)}:</b> ${esc(r.list)} ${r.many ? "come" : "comes"} back.</p>` : "";
 const raceText = (r) => r ? ` ${r.title}: ${r.list} ${r.many ? "come" : "comes"} back.` : "";
 
@@ -408,14 +423,15 @@ async function confirmLongRest(who)
     try
     {
         let race = raceLine(who, "long");
+        let feat = featLine(who, "long");
         let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
-            + remindersHtml(remindersFor(classesOf(who), "long"), race);
+            + remindersHtml(remindersFor(classesOf(who), "long"), race, feat);
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
             buttons: [{label: "Take Long Rest", value: true, primary: true}, {label: "Cancel", value: null}]});
         if(!go){return;}
         let hp = longRest(who);
-        sendDiscordMessage(`${nameOf(who)} took a long rest: HP back to full (${hp.max}/${hp.max}), and all hit dice and spell slots restored.${raceText(race)}`);
-        await showPopup({title: "Long Rest done", html: `<p class="restBig">${hp.max} / ${hp.max} HP</p><p class="restLine">Hit dice and spell slots restored.</p>` + raceHtml(race), boxClass: "restPopup"});
+        sendDiscordMessage(`${nameOf(who)} took a long rest: HP back to full (${hp.max}/${hp.max}), and all hit dice and spell slots restored.${raceText(race)}${raceText(feat)}`);
+        await showPopup({title: "Long Rest done", html: `<p class="restBig">${hp.max} / ${hp.max} HP</p><p class="restLine">Hit dice and spell slots restored.</p>` + raceHtml(race) + raceHtml(feat), boxClass: "restPopup"});
     }
     finally{open = false;}
 }
@@ -430,6 +446,7 @@ function longRest(who)
     for(let keys of Object.values(usedSlotsOf(who))){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
     if(stats(who)["arcaneRecoveryUsed"]){setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, false);}
     for(let key of raceUsesToClear(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, false);}
+    for(let key of featUsesToClear(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, false);}
     clearDeathSaves(who);
     return hp;
 }

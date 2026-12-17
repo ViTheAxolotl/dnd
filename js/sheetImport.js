@@ -395,7 +395,7 @@ function previewHtml(character, data, result, isNew, alsoKept)
         }
         html += `</tbody></table>`;
         html += `<p class="importNote"><b>Also replaced:</b> saving throws and skills, attacks, coins, equipment, proficiencies &amp; languages, features &amp; traits, personality, appearance, backstory, allies and treasure.</p>`;
-        html += `<p class="importNote"><b>Kept:</b> current HP (lowered to the new maximum if it's above it), temp HP, used spell slots, hit dice left, death saves, inspiration and Infusion &amp; Other${alsoKept ? `, ${e(alsoKept)}` : ""}.</p>`;
+        html += `<p class="importNote"><b>Kept:</b> current HP (lowered to the new maximum if it's above it), temp HP, used spell slots, hit dice left, death saves, inspiration and Other${alsoKept ? `, ${e(alsoKept)}` : ""}.</p>`;
     }
 
     if(result.warnings.length)

@@ -3309,7 +3309,7 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .slotBarEmpty { opacity: .45; }
 
 /* ---- Racial abilities under the spell slots (js/raceUses.js) ---- */
-#raceUses { margin: 10px 0 4px; }
+#raceUses, #featUses { margin: 10px 0 4px; }
 .raceUsesTitle { margin: 0 0 6px; font-size: 1.05rem; color: #e6c77e; text-align: center; }
 .raceUsesPick { display: block; text-align: center; margin: 4px 0 8px; font-size: .95rem; }
 .raceUsesPick select { width: auto; margin-left: 6px; }

@@ -34,6 +34,7 @@ import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpRaceUses } from './raceUses.js';
+import { setUpFeatUses } from './featUses.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -127,6 +128,7 @@ export function setWholeCharCont(data)
     showPortrait();
     showSlotBar();
     showRaceUses();
+    showFeatUses();
     if(!firstRun){showControlledName(data);}
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
@@ -4087,3 +4089,4 @@ function portraitCharacter()
 const showPortrait = setUpPortrait(portraitCharacter); //Runs whenever characters change (setWholeCharCont)
 const showSlotBar = setUpSlotBar(portraitCharacter); //The spell-slot table follows the same character as the Sheet tab
 const showRaceUses = setUpRaceUses(portraitCharacter); //Racial abilities with limited uses, under the spell slots
+const showFeatUses = setUpFeatUses(portraitCharacter); //Feats with limited uses, under those

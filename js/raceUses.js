@@ -146,7 +146,7 @@ export function raceInfo(stats)
  */
 async function describe(a)
 {
-    let isSpell = a.tip.includes(`cast ${a.name}`);
+    let isSpell = a.spell ?? a.tip.includes(`cast ${a.name}`);
     let found = isSpell ? await findSpell(a.name).catch(() => null) : null;
     if(found?.spell){return showSpellCard(found.spell);}
     return showPopup({title: a.name, message: a.desc ?? a.tip, boxClass: "restPopup"}); //(restPopup: left-aligned, no indent)
@@ -159,8 +159,9 @@ async function describe(a)
  */
 async function use(a)
 {
+    if(a.spell === false){return true;} //Nothing to roll or target (a luck point...): just marked spent
     let opened = await window.openToUse?.(a.name, null, true).catch(() => false);
-    if(!opened){showPopup({title: a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so one use is just marked spent. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});}
+    if(!opened){showPopup({title: a.label ?? a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so one use is just marked spent. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});}
     return true;
 }
 
@@ -179,6 +180,44 @@ async function useAndMark(a, icons)
         if(!go){return;}
     }
     if(await use(a) && free){free.checked = true; free.onchange();}
+}
+
+/**
+ * One ability's row (shared with the feats, js/featUses.js): its name (click: description) and
+ * one icon per use, saved as stats/<prefix>-<id>-<n>. Right-click uses it and marks one spent.
+ */
+export function makeUseRow(a, who, prefix)
+{
+    let el = (tag, cls, text) => {let e = document.createElement(tag); if(cls){e.className = cls;} if(text != null){e.textContent = text;} return e;};
+    let item = el("div", "raceUse");
+    item.title = `${a.tip}\nClick the name for the full description, right-click to use it (marks one use spent).`;
+    let label = el("div", "raceUseName", a.label ?? a.name);
+    label.onclick = () => describe(a); //Clicking the name shows the description too
+    item.appendChild(label);
+    let icons = el("div", "slotBarSlots");
+    for(let n = 0; n < a.count; n++)
+    {
+        let id = `${prefix}-${a.id}-${n}`;
+        let box = el("input");
+        box.type = "checkbox";
+        box.id = `bar-${id}`;
+        box.className = "spell-check-hidden";
+        box.dataset.use = id;
+        box.onchange = () => setDoc(`playerChar/${who}/stats/${id}`, box.checked);
+        let icon = el("label", "spell-slot-label");
+        icon.setAttribute("for", box.id);
+        icon.title = `${a.label ?? a.name}${a.count > 1 ? ` (use ${n + 1})` : ""}: click to mark it used or unused`;
+        icons.append(box, icon);
+    }
+    item.appendChild(icons);
+    item.oncontextmenu = (e) => {e.preventDefault(); useAndMark(a, icons);};
+    return item;
+}
+
+/** Ticks the icons from the saved stats (call after drawing, and on every change). */
+export function tickUses(area, stats)
+{
+    for(let box of area.querySelectorAll("input[data-use]")){box.checked = stats[box.dataset.use] == true;}
 }
 
 /** Saved keys of used racial abilities to clear on a rest ("long": all, "short": the short-rest ones). */
@@ -237,37 +276,12 @@ export function setUpRaceUses(character)
             if(info.abilities.length)
             {
                 let list = el("div", "raceUsesList");
-                for(let a of info.abilities)
-                {
-                    let item = el("div", "raceUse");
-                    item.title = `${a.tip}\nClick the name for the full description, right-click to use it (marks one use spent).`;
-                    let label = el("div", "raceUseName", a.name);
-                    label.onclick = () => describe(a); //Clicking the name shows the description too
-                    item.appendChild(label);
-                    let icons = el("div", "slotBarSlots");
-                    for(let n = 0; n < a.count; n++)
-                    {
-                        let id = `race-${a.id}-${n}`;
-                        let box = el("input");
-                        box.type = "checkbox";
-                        box.id = `bar-${id}`;
-                        box.className = "spell-check-hidden";
-                        box.dataset.use = id;
-                        box.onchange = () => setDoc(`playerChar/${who}/stats/${id}`, box.checked);
-                        let icon = el("label", "spell-slot-label");
-                        icon.setAttribute("for", box.id);
-                        icon.title = `${a.name}${a.count > 1 ? ` (use ${n + 1})` : ""}: click to mark it used or unused`;
-                        icons.append(box, icon);
-                    }
-                    item.appendChild(icons);
-                    item.oncontextmenu = (e) => {e.preventDefault(); useAndMark(a, icons);};
-                    list.appendChild(item);
-                }
+                for(let a of info.abilities){list.appendChild(makeUseRow(a, who, "race"));}
                 parts.push(list);
             }
             area.replaceChildren(...parts);
         }
 
-        for(let box of area.querySelectorAll("input[data-use]")){box.checked = stats[box.dataset.use] == true;}
+        tickUses(area, stats);
     };
 }
