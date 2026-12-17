@@ -1,7 +1,7 @@
 /**
  * Racial abilities with limited uses, on the dashboard under the spell-slot table. The section
  * is labelled with the race ("Fire Genasi") and has a row per ability with one icon per use.
- * Click an icon to mark it used; a long rest brings them all back (a short rest brings back
+ * Click an icon to mark it used, right-click an ability for its description; a long rest brings them all back (a short rest brings back
  * the ones marked `short`). Uses are saved as playerChar/<char>/stats/race-<id>-<n>.
  *
  * Races: the base races from the 2014 and 2024 Player's Handbooks (the 2024 version where both
@@ -13,12 +13,12 @@
  * "High Elf"), the section shows a dropdown to pick one. The pick is written into the Race box
  * ("High Elf") and saved as stats/subrace.
  */
-import { setDoc } from './viMethods.js';
+import { setDoc, showPopup, findSpell, showSpellCard } from './viMethods.js';
 
 /*
  * Each race: name, the words that find it in the Race box, its subraces (each with its own
  * words), and abilities. An ability: id, name, what it is (tooltip), uses (a number, or "pb"
- * for the proficiency bonus), level it unlocks at, short (also comes back on a short rest),
+ * for the proficiency bonus), level it unlocks at, desc (the full text for the right-click popup), short (also comes back on a short rest),
  * and sub (only for that subrace).
  */
 const RACES = [
@@ -35,22 +35,22 @@ const RACES = [
         ]},
     {key: "halfOrc", name: "Half-Orc", words: ["half-orc", "half orc", "halforc"],
         abilities: [
-            {id: "relentless", name: "Relentless Endurance", tip: "When you drop to 0 HP but aren't killed outright, drop to 1 HP instead. Once per long rest.", uses: 1}
+            {id: "relentless", desc: "When you're reduced to 0 Hit Points but not killed outright, you can drop to 1 Hit Point instead.\n\nOnce you use this, you can't do so again until you finish a Long Rest.", name: "Relentless Endurance", tip: "When you drop to 0 HP but aren't killed outright, drop to 1 HP instead. Once per long rest.", uses: 1}
         ]},
     {key: "halfElf", name: "Half-Elf", words: ["half-elf", "half elf", "halfelf"], abilities: []},
     {key: "aasimar", name: "Aasimar", words: ["aasimar"],
         abilities: [
-            {id: "healingHands", name: "Healing Hands", tip: "Touch a creature and roll d4s equal to your proficiency bonus; it regains that much HP. Once per long rest.", uses: 1},
-            {id: "celestialRevelation", name: "Celestial Revelation", tip: "Transform for 1 minute (Heavenly Wings, Inner Radiance or Necrotic Shroud). Once per long rest.", uses: 1, level: 3}
+            {id: "healingHands", desc: "As a Magic action, touch a creature and roll a number of d4s equal to your Proficiency Bonus. The creature regains Hit Points equal to the total rolled.\n\nOnce you use this, you can't do so again until you finish a Long Rest.", name: "Healing Hands", tip: "Touch a creature and roll d4s equal to your proficiency bonus; it regains that much HP. Once per long rest.", uses: 1},
+            {id: "celestialRevelation", desc: "Starting at level 3, as a Bonus Action you transform for 1 minute (or until you end it as a Bonus Action). Once on each of your turns while transformed, you can deal extra damage equal to your Proficiency Bonus to one target when you deal damage with an attack or a spell. Choose one form each time:\n\n• Heavenly Wings: spectral wings give you a Fly Speed equal to your Speed. The extra damage is Radiant.\n• Inner Radiance: you shed Bright Light in a 10-foot radius and Dim Light for 10 more feet, and at the end of each of your turns each creature within 10 feet takes Radiant damage equal to your Proficiency Bonus. The extra damage is Radiant.\n• Necrotic Shroud: creatures other than your allies within 10 feet must succeed on a Charisma save (DC 8 + Cha modifier + Proficiency Bonus) or have the Frightened condition until the end of your next turn. The extra damage is Necrotic.\n\nOnce you transform, you can't do so again until you finish a Long Rest.", name: "Celestial Revelation", tip: "Transform for 1 minute (Heavenly Wings, Inner Radiance or Necrotic Shroud). Once per long rest.", uses: 1, level: 3}
         ]},
     {key: "dragonborn", name: "Dragonborn", words: ["dragonborn"],
         abilities: [
-            {id: "breathWeapon", name: "Breath Weapon", tip: "Exhale destructive energy in a 15 ft cone or 30 ft line. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "draconicFlight", name: "Draconic Flight", tip: "Sprout spectral wings for 10 minutes (fly speed equal to your speed). Once per long rest.", uses: 1, level: 5}
+            {id: "breathWeapon", desc: "When you take the Attack action, you can replace one of your attacks with an exhalation of magical energy in a 15-foot Cone or a 30-foot Line that is 5 feet wide (your choice each time).\n\nEach creature in the area makes a Dexterity saving throw (DC 8 + Constitution modifier + Proficiency Bonus). On a failed save it takes 1d10 damage of your ancestry's type, or half as much on a success. The damage increases to 2d10 at level 5, 3d10 at level 11 and 4d10 at level 17.\n\nYou can use this a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", name: "Breath Weapon", tip: "Exhale destructive energy in a 15 ft cone or 30 ft line. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "draconicFlight", desc: "Starting at level 5, as a Bonus Action you sprout spectral wings that last for 10 minutes, until you retract them (no action) or until you have the Incapacitated condition. While they last you have a Fly Speed equal to your Speed. The wings look like your ancestry's energy.\n\nOnce you use this, you can't do so again until you finish a Long Rest.", name: "Draconic Flight", tip: "Sprout spectral wings for 10 minutes (fly speed equal to your speed). Once per long rest.", uses: 1, level: 5}
         ]},
     {key: "dwarf", name: "Dwarf", words: ["dwarf", "dwarves"],
         abilities: [
-            {id: "stonecunning", name: "Stonecunning", tip: "Bonus action: Tremorsense 60 ft for 10 minutes while on or touching stone. Uses equal to your proficiency bonus, per long rest.", uses: "pb"}
+            {id: "stonecunning", desc: "As a Bonus Action, you gain Tremorsense with a range of 60 feet for 10 minutes. You must be on a stone surface or touching one to use this Tremorsense.\n\nYou can use this a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", name: "Stonecunning", tip: "Bonus action: Tremorsense 60 ft for 10 minutes while on or touching stone. Uses equal to your proficiency bonus, per long rest.", uses: "pb"}
         ]},
     {key: "elf", name: "Elf", words: ["elf", "elven", "drow"], subLabel: "Lineage",
         subs: {drow: {name: "Drow", words: ["drow", "dark elf", "dark-elf"]}, high: {name: "High Elf", words: ["high"]}, wood: {name: "Wood Elf", words: ["wood"]}},
@@ -70,20 +70,20 @@ const RACES = [
     {key: "goliath", name: "Goliath", words: ["goliath"], subLabel: "Giant Ancestry",
         subs: {cloud: {name: "Cloud", words: ["cloud"]}, fire: {name: "Fire", words: ["fire"]}, frost: {name: "Frost", words: ["frost"]}, hill: {name: "Hill", words: ["hill"]}, stone: {name: "Stone", words: ["stone"]}, storm: {name: "Storm", words: ["storm"]}},
         abilities: [
-            {id: "cloudsJaunt", sub: "cloud", name: "Cloud's Jaunt", tip: "Bonus action: teleport up to 30 ft to a space you can see. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "firesBurn", sub: "fire", name: "Fire's Burn", tip: "When you hit with an attack roll, deal an extra 1d10 fire damage. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "frostsChill", sub: "frost", name: "Frost's Chill", tip: "When you hit with an attack roll, deal an extra 1d6 cold damage and reduce its speed by 10 ft. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "hillsTumble", sub: "hill", name: "Hill's Tumble", tip: "When you hit a Large or smaller creature, knock it Prone. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "stonesEndurance", sub: "stone", name: "Stone's Endurance", tip: "Reaction when you take damage: roll 1d12 + Con and reduce the damage by that much. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "stormsThunder", sub: "storm", name: "Storm's Thunder", tip: "Reaction when damaged by a creature within 60 ft: deal 1d8 thunder damage to it. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
-            {id: "largeForm", name: "Large Form", tip: "Bonus action: become Large for 10 minutes (advantage on Strength checks, +10 ft speed). Once per long rest.", uses: 1, level: 5}
+            {id: "cloudsJaunt", desc: "As a Bonus Action, you magically teleport up to 30 feet to an unoccupied space you can see.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "cloud", name: "Cloud's Jaunt", tip: "Bonus action: teleport up to 30 ft to a space you can see. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "firesBurn", desc: "When you hit a target with an attack roll and deal damage to it, you can also deal 1d10 Fire damage to that target.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "fire", name: "Fire's Burn", tip: "When you hit with an attack roll, deal an extra 1d10 fire damage. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "frostsChill", desc: "When you hit a target with an attack roll and deal damage to it, you can also deal 1d6 Cold damage to that target and reduce its Speed by 10 feet until the start of your next turn.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "frost", name: "Frost's Chill", tip: "When you hit with an attack roll, deal an extra 1d6 cold damage and reduce its speed by 10 ft. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "hillsTumble", desc: "When you hit a Large or smaller creature with an attack roll and deal damage to it, you can give that target the Prone condition.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "hill", name: "Hill's Tumble", tip: "When you hit a Large or smaller creature, knock it Prone. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "stonesEndurance", desc: "When you take damage, you can take a Reaction to roll 1d12. Add your Constitution modifier to the number rolled and reduce the damage by that total.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "stone", name: "Stone's Endurance", tip: "Reaction when you take damage: roll 1d12 + Con and reduce the damage by that much. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "stormsThunder", desc: "When you take damage from a creature within 60 feet of you, you can take a Reaction to deal 1d8 Thunder damage to that creature.\n\nYou can use your Giant Ancestry benefit a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Long Rest.", sub: "storm", name: "Storm's Thunder", tip: "Reaction when damaged by a creature within 60 ft: deal 1d8 thunder damage to it. Uses equal to your proficiency bonus, per long rest.", uses: "pb"},
+            {id: "largeForm", desc: "Starting at level 5, as a Bonus Action you can change your size to Large if you're in a big enough space. This lasts for 10 minutes or until you end it (no action). While Large, you have Advantage on Strength checks, and your Speed increases by 10 feet.\n\nOnce you use this, you can't do so again until you finish a Long Rest.", name: "Large Form", tip: "Bonus action: become Large for 10 minutes (advantage on Strength checks, +10 ft speed). Once per long rest.", uses: 1, level: 5}
         ]},
     {key: "halfling", name: "Halfling", words: ["halfling"], abilities: []},
     {key: "human", name: "Human", words: ["human"], abilities: []},
     {key: "orc", name: "Orc", words: ["orc"],
         abilities: [
-            {id: "adrenalineRush", name: "Adrenaline Rush", tip: "Bonus action: Dash, and gain temp HP equal to your proficiency bonus. Uses equal to your proficiency bonus, per short or long rest.", uses: "pb", short: true},
-            {id: "relentless", name: "Relentless Endurance", tip: "When you drop to 0 HP but aren't killed outright, drop to 1 HP instead. Once per long rest.", uses: 1}
+            {id: "adrenalineRush", desc: "You can take the Dash action as a Bonus Action. When you do so, you gain a number of Temporary Hit Points equal to your Proficiency Bonus.\n\nYou can use this a number of times equal to your Proficiency Bonus, and regain all uses when you finish a Short or Long Rest.", name: "Adrenaline Rush", tip: "Bonus action: Dash, and gain temp HP equal to your proficiency bonus. Uses equal to your proficiency bonus, per short or long rest.", uses: "pb", short: true},
+            {id: "relentless", desc: "When you're reduced to 0 Hit Points but not killed outright, you can drop to 1 Hit Point instead.\n\nOnce you use this, you can't do so again until you finish a Long Rest.", name: "Relentless Endurance", tip: "When you drop to 0 HP but aren't killed outright, drop to 1 HP instead. Once per long rest.", uses: 1}
         ]},
     {key: "tiefling", name: "Tiefling", words: ["tiefling"], subLabel: "Fiendish Legacy",
         subs: {abyssal: {name: "Abyssal", words: ["abyssal"]}, chthonic: {name: "Chthonic", words: ["chthonic"]}, infernal: {name: "Infernal", words: ["infernal"]}},
@@ -138,6 +138,18 @@ export function raceInfo(stats)
         : subName || race.name;
     let needsSub = !!race.subs && !sub && race.abilities.some((a) => a.sub);
     return {race, sub, subName, needsSub, title, abilities};
+}
+
+/**
+ * Right-click on an ability: a spell opens the site's spell card (looked up like any other
+ * spell); anything else shows what it does.
+ */
+async function describe(a)
+{
+    let isSpell = a.tip.includes(`cast ${a.name}`);
+    let found = isSpell ? await findSpell(a.name).catch(() => null) : null;
+    if(found?.spell){return showSpellCard(found.spell);}
+    return showPopup({title: a.name, message: a.desc ?? a.tip, boxClass: "restPopup"}); //(restPopup: left-aligned, no indent)
 }
 
 /** Saved keys of used racial abilities to clear on a rest ("long": all, "short": the short-rest ones). */
@@ -199,7 +211,8 @@ export function setUpRaceUses(character)
                 for(let a of info.abilities)
                 {
                     let item = el("div", "raceUse");
-                    item.title = a.tip;
+                    item.title = `${a.tip}\nRight-click for the full description.`;
+                    item.oncontextmenu = (e) => {e.preventDefault(); describe(a);};
                     item.appendChild(el("div", "raceUseName", a.name));
                     let icons = el("div", "slotBarSlots");
                     for(let n = 0; n < a.count; n++)
