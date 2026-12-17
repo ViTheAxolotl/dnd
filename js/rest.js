@@ -168,17 +168,16 @@ function remindersFor(classes, type)
             }
         }
     }
-    if(type == "long"){list.push("<b>Everyone:</b> Exhaustion goes down by 1.");}
     return list;
 }
 
 /** A number box with the dashboard's + and - buttons either side. */
 const stepper = (attrs) => `<span class="restStepper"><button type="button" class="inOrDe restStep" data-step="1">+</button><input type="number" ${attrs} min="0" step="1" value="0"><button type="button" class="inOrDe restStep" data-step="-1">-</button></span>`;
 
-/** The "Also comes back" list: the racial abilities first (tracked for you), then the class reminders. */
+/** The "Also comes back" list: the racial abilities first, then the class reminders. */
 const remindersHtml = (list, race = null) =>
 {
-    let items = (race ? [`<b>${esc(race.title)}:</b> ${esc(race.list)} (tracked for you).`] : []).concat(list);
+    let items = (race ? [`<b>${esc(race.title)}:</b> ${esc(race.list)}.`] : []).concat(list);
     return items.length ? `<div class="restReminders"><p>Also comes back:</p><ul>${items.map((r) => `<li>${r}</li>`).join("")}</ul></div>` : "";
 };
 
