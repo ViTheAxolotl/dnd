@@ -14,6 +14,7 @@
  * What the sheet doesn't track (Rage, Ki/Focus, Channel Divinity...) is listed as a
  * reminder for each class. Results go to the combat feed.
  */
+import { raceUsesToClear, raceInfo } from './raceUses.js';
 import { setDoc, deleteDoc, showPopup, sendDiscordMessage, DM_LOGIN, campaignPlayers } from './viMethods.js';
 
 /** How long a DM's short-rest call waits for the player to open their dashboard. */
@@ -345,6 +346,9 @@ async function shortRestPopup(who, fromDm)
 
     //Spell slots
     let slotNote = "";
+    let raceShort = raceUsesToClear(s, "short");
+    for(let key of raceShort){setDoc(`playerChar/${who}/stats/${key}`, false);}
+    let raceNote = raceShort.length ? `${[...new Set(raceShort.map((k) => raceInfo(s)?.abilities.find((a) => k.startsWith(`race-${a.id}-`))?.name).filter(Boolean))].join(", ")} uses back.` : "";
     if(onlyWarlock && Object.keys(used).length)
     {
         for(let keys of Object.values(used)){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
@@ -364,12 +368,14 @@ async function shortRestPopup(who, fromDm)
         ? `${name} took a short rest and spent ${parts.join(" + ")}, ${conText} Con each: regained ${gained} HP (${newHp}/${hp.max}).`
         : `${name} took a short rest.`;
     if(slotNote){message += ` ${slotNote}`;}
+    if(raceNote){message += ` ${raceNote}`;}
     sendDiscordMessage(message);
 
     let result = spentDice
         ? `<p class="restLine">Rolled ${parts.join(" + ")}, ${conText} Con each.</p><p class="restBig">+${gained} HP</p><p class="restLine">HP: <b>${newHp} / ${hp.max}</b>${healed > gained ? ` <span class="restNote">(${healed} rolled, capped at your max)</span>` : ""}</p>`
         : `<p class="restLine">No hit dice spent.</p>`;
     if(slotNote){result += `<p class="restLine">${esc(slotNote)}</p>`;}
+    if(raceNote){result += `<p class="restLine">${esc(raceNote)}</p>`;}
     await showPopup({title: "Short Rest done", html: result, boxClass: "restPopup"});
 }
 
@@ -383,7 +389,7 @@ async function confirmLongRest(who)
     open = true;
     try
     {
-        let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
+        let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice, spell slots and racial ability uses come back, and death saves are cleared.</p>`
             + remindersHtml(remindersFor(classesOf(who), "long"));
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
             buttons: [{label: "Take Long Rest", value: true, primary: true}, {label: "Cancel", value: null}]});
@@ -404,6 +410,7 @@ function longRest(who)
     setDoc(`playerChar/${who}/stats/multiclassHitDice`, dice);
     for(let keys of Object.values(usedSlotsOf(who))){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
     if(stats(who)["arcaneRecoveryUsed"]){setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, false);}
+    for(let key of raceUsesToClear(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, false);}
     clearDeathSaves(who);
     return hp;
 }
