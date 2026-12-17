@@ -775,7 +775,7 @@ table, .itemSearch, #itemImg
 #hp
 {
     display: grid;
-    grid-template-columns: auto 48px 84px 48px;
+    grid-template-columns: auto 48px 84px 48px auto;
     justify-content: start;
     align-items: center;
     gap: 8px 6px;
@@ -803,14 +803,8 @@ table, .itemSearch, #itemImg
     display: none;
 }
 
-.acRow
-{
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-}
-.acRow #restBtn { margin: 0; padding: 4px 16px; }
+/* Rest button: a 5th column, on the Current Hp row */
+#hp #restBtn { width: auto; min-width: max-content; height: 38px; margin: 0 0 0 8px; padding: 0 18px; }
 
 #ac, #infusionRate, #inspo
 {
