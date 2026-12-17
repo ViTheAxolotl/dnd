@@ -17,6 +17,7 @@
  * ("Magic Initiate (Wizard)").
  */
 import { makeUseRow, tickUses } from './raceUses.js';
+import { setDoc, showPopup } from './viMethods.js';
 
 const FIELDS = ["feats", "equipment", "additionalFeat&Traits", "infusion"];
 
@@ -31,7 +32,7 @@ const FEATS = [
         {id: "luck", name: "Luck Points", spell: false, uses: "pb", tip: "Lucky: spend a luck point for Advantage on a D20 Test, or to give an attack roll against you Disadvantage. Points equal to your proficiency bonus, back on a long rest.",
             desc: "You have a number of Luck Points equal to your Proficiency Bonus.\n\n• Advantage: when you roll a d20 for a D20 Test, you can spend 1 Luck Point to give yourself Advantage on the roll.\n• Disadvantage: when a creature rolls a d20 for an attack roll against you, you can spend 1 Luck Point to impose Disadvantage on that roll.\n\nYou regain your spent Luck Points when you finish a Long Rest."}]},
     {key: "magicInitiate", name: "Magic Initiate", many: true, abilities: [
-        {id: "spell", name: "Level 1 spell", spell: false, uses: 1, tip: "Magic Initiate: cast your level 1 spell once without a spell slot, back on a long rest (or cast it with a slot).",
+        {id: "spell", name: "Level 1 spell", spell: false, choose: "a level 1 {list} spell", uses: 1, tip: "Magic Initiate: cast your level 1 spell once without a spell slot, back on a long rest (or cast it with a slot).",
             desc: "You learn two cantrips and one level 1 spell from the Cleric, Druid or Wizard list (the one you chose for this feat).\n\nYou always have that level 1 spell prepared. You can cast it once without a spell slot, and you regain the ability to cast it that way when you finish a Long Rest. You can also cast it using any spell slots you have."}]},
     {key: "martialAdept", name: "Martial Adept", abilities: [
         {id: "die", name: "Superiority Die (d6)", spell: false, uses: 1, short: true, tip: "Martial Adept: one d6 superiority die to fuel your maneuvers, back on a short or long rest.",
@@ -42,12 +43,12 @@ const FEATS = [
     {key: "feyTouched", name: "Fey Touched", abilities: [
         {id: "mistyStep", name: "Misty Step", spell: true, uses: 1, tip: "Fey Touched: cast Misty Step once without a spell slot, back on a long rest (or cast it with a slot).",
             desc: "You always have Misty Step prepared. You can cast it once without a spell slot, and you regain that use when you finish a Long Rest. You can also cast it with spell slots you have."},
-        {id: "spell", name: "Fey Touched spell", spell: false, uses: 1, tip: "Fey Touched: cast your chosen level 1 Divination or Enchantment spell once without a spell slot, back on a long rest.",
+        {id: "spell", name: "Fey Touched spell", spell: false, choose: "a level 1 Divination or Enchantment spell", uses: 1, tip: "Fey Touched: cast your chosen level 1 Divination or Enchantment spell once without a spell slot, back on a long rest.",
             desc: "You chose one level 1 spell from the Divination or Enchantment school. You always have it prepared, can cast it once without a spell slot, and regain that use when you finish a Long Rest. You can also cast it with spell slots you have."}]},
     {key: "shadowTouched", name: "Shadow Touched", abilities: [
         {id: "invisibility", name: "Invisibility", spell: true, uses: 1, tip: "Shadow Touched: cast Invisibility once without a spell slot, back on a long rest (or cast it with a slot).",
             desc: "You always have Invisibility prepared. You can cast it once without a spell slot, and you regain that use when you finish a Long Rest. You can also cast it with spell slots you have."},
-        {id: "spell", name: "Shadow Touched spell", spell: false, uses: 1, tip: "Shadow Touched: cast your chosen level 1 Illusion or Necromancy spell once without a spell slot, back on a long rest.",
+        {id: "spell", name: "Shadow Touched spell", spell: false, choose: "a level 1 Illusion or Necromancy spell", uses: 1, tip: "Shadow Touched: cast your chosen level 1 Illusion or Necromancy spell once without a spell slot, back on a long rest.",
             desc: "You chose one level 1 spell from the Illusion or Necromancy school. You always have it prepared, can cast it once without a spell slot, and regain that use when you finish a Long Rest. You can also cast it with spell slots you have."}]},
     {key: "telepathic", name: "Telepathic", abilities: [
         {id: "detectThoughts", name: "Detect Thoughts", spell: true, uses: 1, tip: "Telepathic: cast Detect Thoughts once without a spell slot or components, back on a long rest (or cast it with a slot).",
@@ -106,7 +107,7 @@ function findFeats(stats)
             let id = feat.key + (instance ? `_${instance.replace(/[^a-z0-9]/gi, "")}` : "");
             if(seen.has(id)){continue;}
             seen.add(id);
-            found.push({feat, id, label: instance ? `${feat.name} (${instance})` : feat.name});
+            found.push({feat, id, instance, label: instance ? `${feat.name} (${instance})` : feat.name});
         }
     });
     return found;
@@ -122,14 +123,49 @@ export function featInfo(stats)
     if(!feats.length){return null;}
     let level = parseInt(stats?.["lv"]) || 1;
     let pb = parseInt(String(stats?.["proficiency"] ?? "").replace("+", "")) || (Math.ceil(level / 4) + 1);
-    let abilities = feats.flatMap(({feat, id, label}) => feat.abilities.map((a) => ({
-        ...a,
-        id: `${id}-${a.id}`,
-        label: feat.abilities.length == 1 && !a.spell ? label : a.name, //"Lucky", "Magic Initiate (Wizard)"; "Misty Step"
-        featName: label,
-        count: a.uses == "pb" ? pb : a.uses
-    })));
+    let abilities = feats.flatMap(({feat, id, label, instance}) => feat.abilities.map((a) =>
+    {
+        let out = {
+            ...a,
+            id: `${id}-${a.id}`,
+            label: feat.abilities.length == 1 && !a.spell ? label : a.name, //"Lucky", "Magic Initiate (Wizard)"; "Misty Step"
+            featName: label,
+            count: a.uses == "pb" ? pb : a.uses
+        };
+        if(a.choose)
+        {
+            out.choose = a.choose.replace("{list}", instance || "Cleric, Druid or Wizard"); //What to pick (shown when asking)
+            let chosen = stats?.[`featChoice-${out.id}`];
+            if(chosen)
+            {
+                Object.assign(out, {chosen, name: chosen, spell: true, label: feat.abilities.length == 1 ? `${label}: ${chosen}` : chosen,
+                    tip: `${label}: cast ${chosen} once without a spell slot, back on a long rest (or cast it with a slot).`});
+            }
+        }
+        return out;
+    }));
     return {title: "Feats", feats: feats.map((f) => f.label), abilities};
+}
+
+/**
+ * Asks which spell a feat gave them (a dropdown of the level 1 spells, the feat's rule above it)
+ * and saves it as stats/featChoice-<id>.
+ */
+async function chooseSpell(who, a)
+{
+    let esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+    let names = Object.values(window.wholeSpells?.["1"] ?? {}).map((sp) => sp?.name).filter(Boolean).sort((x, y) => x.localeCompare(y));
+    if(a.chosen && !names.includes(a.chosen)){names.unshift(a.chosen);}
+    let html = `<p class="restLine">${esc(a.featName)} lets you pick ${esc(a.choose)}. Which one did you choose?</p>`
+        + `<select id="featChoiceSel" style="width: 100%; margin-top: 6px;"><option value="">Choose…</option>${names.map((n) => `<option${n == a.chosen ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+    let waiting = showPopup({title: `${a.featName}: your spell`, html, boxClass: "restPopup",
+        buttons: [{label: "Save", value: true, primary: true}, {label: "Cancel", value: null}]});
+    let doc = document;
+    try{if(window.top.document.body){doc = window.top.document;}}catch(e){}
+    let select = doc.getElementById("featChoiceSel");
+    let value = select?.value ?? "";
+    if(select){select.onchange = () => {value = select.value;};}
+    if(await waiting && value){setDoc(`playerChar/${who}/stats/featChoice-${a.id}`, value);}
 }
 
 /** Saved keys of used feat abilities to clear on a rest ("long": all, "short": the short-rest ones). */
@@ -162,7 +198,7 @@ export function setUpFeatUses(character)
         if(!info){area.hidden = true; drawnFor = null; return;}
         area.hidden = false;
 
-        let key = `${who}|${info.abilities.map((a) => a.id + a.count).join(",")}`;
+        let key = `${who}|${info.abilities.map((a) => a.id + a.count + (a.chosen ?? "")).join(",")}`;
         if(key != drawnFor)
         {
             drawnFor = key;
@@ -172,7 +208,12 @@ export function setUpFeatUses(character)
             title.title = info.feats.join(", ");
             let list = document.createElement("div");
             list.className = "raceUsesList";
-            for(let a of info.abilities){list.appendChild(makeUseRow({...a, tip: a.label == a.featName ? a.tip : `${a.featName}: ${a.tip.replace(/^[^:]*:\s*/, "")}`}, who, "feat"));}
+            for(let a of info.abilities)
+            {
+                let row = {...a, tip: a.label == a.featName || a.chosen ? a.tip : `${a.featName}: ${a.tip.replace(/^[^:]*:\s*/, "")}`};
+                if(a.choose){row.choose = () => chooseSpell(who, {...a});}
+                list.appendChild(makeUseRow(row, who, "feat"));
+            }
             area.replaceChildren(title, list);
         }
         tickUses(area, stats);

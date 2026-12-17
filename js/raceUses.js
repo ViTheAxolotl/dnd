@@ -192,7 +192,17 @@ export function makeUseRow(a, who, prefix)
     let item = el("div", "raceUse");
     item.title = `${a.tip}\nClick the name for the full description, right-click to use it (marks one use spent).`;
     let label = el("div", "raceUseName", a.label ?? a.name);
-    label.onclick = () => describe(a); //Clicking the name shows the description too
+    let mustChoose = a.choose && !a.chosen; //A feat's spell that hasn't been picked yet: clicking asks for it
+    label.onclick = () => mustChoose ? a.choose() : describe(a); //Clicking the name shows the description too
+    if(a.choose) //✎: pick a different one
+    {
+        let change = el("button", "raceUseChange", "✎");
+        change.type = "button";
+        change.title = mustChoose ? "Choose the spell" : "Change the spell";
+        change.onclick = (e) => {e.stopPropagation(); a.choose();};
+        label.append(" ", change);
+    }
+    if(mustChoose){item.title = `${a.tip}\nClick the name to choose the spell.`;}
     item.appendChild(label);
     let icons = el("div", "slotBarSlots");
     for(let n = 0; n < a.count; n++)
@@ -210,7 +220,7 @@ export function makeUseRow(a, who, prefix)
         icons.append(box, icon);
     }
     item.appendChild(icons);
-    item.oncontextmenu = (e) => {e.preventDefault(); useAndMark(a, icons);};
+    item.oncontextmenu = (e) => {e.preventDefault(); if(mustChoose){a.choose(); return;} useAndMark(a, icons);};
     return item;
 }
 
