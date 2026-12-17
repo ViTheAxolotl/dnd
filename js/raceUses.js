@@ -148,7 +148,7 @@ async function describe(a)
 {
     let isSpell = a.spell ?? a.tip.includes(`cast ${a.name}`);
     let found = isSpell ? await findSpell(a.name).catch(() => null) : null;
-    if(found?.spell){return showSpellCard(found.spell);}
+    if(found?.spell){return showSpellCard(found.spell, {note: a.from});}
     return showPopup({title: a.name, message: a.desc ?? a.tip, boxClass: "restPopup"}); //(restPopup: left-aligned, no indent)
 }
 

@@ -138,10 +138,11 @@ export function featInfo(stats)
             let chosen = stats?.[`featChoice-${out.id}`];
             if(chosen)
             {
-                Object.assign(out, {chosen, name: chosen, spell: true, label: feat.abilities.length == 1 ? `${label}: ${chosen}` : chosen,
+                Object.assign(out, {chosen, name: chosen, spell: true, label: chosen, //Just the spell; hovering or clicking says which feat it's from
                     tip: `${label}: cast ${chosen} once without a spell slot, back on a long rest (or cast it with a slot).`});
             }
         }
+        if(out.spell){out.from = `From ${label}: cast it once without a spell slot, back on a long rest.`;} //Shown on its spell card
         return out;
     }));
     return {title: "Feats", feats: feats.map((f) => f.label), abilities};

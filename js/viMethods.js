@@ -1136,13 +1136,14 @@ export async function findAbility(name, cls, actions = window.top.parent.wholeAc
  * The spell card popup (the eye icons): the spell's details on parchment, with Edit next to
  * Done when `onEdit` is given (it's called after the card closes).
  */
-export async function showSpellCard(spell, {onEdit} = {})
+export async function showSpellCard(spell, {onEdit, note} = {})
 {
     let line = (label, value) => `<p class="card-text">${label}: ${value ?? ""}</p>`;
     let buttons = onEdit ? [{label: "Edit", value: "edit"}, {label: "Done", value: true, primary: true}] : undefined;
     let choice = await showPopup({boxClass: "popupSpell", buttons, html:
         `<div class="card-body notes">
             <h5 class="card-title">${spell["name"]}</h5>
+            ${note ? `<p class="card-text cardFrom"><i>${String(note).replace(/</g, "&lt;")}</i></p>` : ""}
             ${line("Cast Time", spell["castTime"])}
             ${line("Range", spell["range"])}
             ${line("Components", spell["components"])}
