@@ -3275,7 +3275,10 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .restHeading { margin: 14px 0 6px; font-size: 1.1rem; color: #e6c77e; }
 .restRows { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .restRow { display: flex; align-items: center; gap: 8px; }
-.restRow .numberInput { width: 70px; height: 34px; margin: 0; }
+.restStepper { display: inline-flex; align-items: center; gap: 6px; }
+.restStepper .inOrDe { width: 44px; height: 36px; margin: 0; }
+.restStepper .numberInput { width: 70px; height: 36px; margin: 0; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.restStepper .numberInput::-webkit-outer-spin-button, .restStepper .numberInput::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .restBig { margin: 8px 0; font-size: 2rem; text-align: center; color: #e6c77e; font-family: var(--font-display); }
 .restReminders { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--brass-dim); }
 .restReminders p { margin: 0 0 4px; }
@@ -3284,4 +3287,3 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .restCheck { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .popupPrimary:disabled { opacity: .5; cursor: not-allowed; }
 .restPopup p { text-indent: 0; }
-.restPopup .popupButtons .gridButton { flex: 0 1 150px; }

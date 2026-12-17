@@ -16,7 +16,7 @@
  */
 
 "use strict";
-import { DM_LOGIN, toTitleCase, setDoc, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
+import { DM_LOGIN, toTitleCase, setDoc, watch, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
 import { openSpellEditor, shareSpell } from './spellEditor.js';
 import { richEditors, alignBottoms, richHtml, isRich } from './richText.js';
 import { runImport, saveImport } from './sheetImport.js';
@@ -321,6 +321,40 @@ function init()
     document.getElementById('remove-hd').onclick = removeRecentHD;
     loadMulticlassHitDice();
     markSkillBonuses();
+    followLiveChanges();
+}
+
+/**
+ * The sheet fills its boxes once, so changes made somewhere else (a rest from the
+ * dashboard, the HP buttons, damage on the map) would only show after a reload.
+ * This keeps HP, hit dice, used spell slots and death saves up to date as they change.
+ * A box being typed in is left alone.
+ */
+function followLiveChanges()
+{
+    let lastDice = JSON.stringify(parent.wholeChar?.[who]?.["stats"]?.["multiclassHitDice"] ?? null);
+    watch(`playerChar/${who}/stats`, (snapshot) =>
+    {
+        let s = snapshot.val();
+        if(!s){return;}
+        for(let id of ["currentHp", "tempHp", "maxHp"])
+        {
+            let box = document.getElementById(id);
+            if(box && s[id] != null && document.activeElement != box && box.value != String(s[id])){box.value = s[id];}
+        }
+        for(let id of ["success1", "success2", "success3", "fail1", "fail2", "fail3"])
+        {
+            let box = document.getElementById(id);
+            if(box && s[id] != null){box.checked = s[id] == true;}
+        }
+        for(let box of document.querySelectorAll(".spell-check-hidden")){if(s[box.id] != null){box.checked = s[box.id] == true;}}
+        let dice = JSON.stringify(s["multiclassHitDice"] ?? null);
+        if(dice != lastDice && !document.activeElement?.matches?.("#hd-div select, #hd-current select"))
+        {
+            lastDice = dice;
+            createHD(s["multiclassHitDice"] ? Object.values(s["multiclassHitDice"]) : null);
+        }
+    });
 }
 
 /**

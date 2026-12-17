@@ -171,6 +171,9 @@ function remindersFor(classes, type)
     return list;
 }
 
+/** A number box with the dashboard's + and - buttons either side. */
+const stepper = (attrs) => `<span class="restStepper"><button type="button" class="inOrDe restStep" data-step="1">+</button><input type="number" ${attrs} min="0" step="1" value="0"><button type="button" class="inOrDe restStep" data-step="-1">-</button></span>`;
+
 const remindersHtml = (list) => list.length ? `<div class="restReminders"><p>Also comes back (track these yourself):</p><ul>${list.map((r) => `<li>${r}</li>`).join("")}</ul></div>` : "";
 
 /* ------------------------------------------------------------------------------------ *
@@ -190,7 +193,7 @@ export function setUpRest(button)
 
         open = true;
         let choice = await showPopup({title: `Rest: ${nameOf(who)}`, message: "Which kind of rest?",
-            buttons: [{label: "Cancel", value: null}, {label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}]});
+            buttons: [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}, {label: "Cancel", value: null}]});
         open = false;
         if(choice == "short"){shortRest(who);}
         else if(choice == "long"){confirmLongRest(who);}
@@ -250,7 +253,7 @@ async function shortRestPopup(who, fromDm)
     if(anyDice)
     {
         html += `<div class="restRows">` + dice.map((d, i) => d.currentCount > 0
-            ? `<label class="restRow">${d.dieSize} <span class="restNote">(${d.currentCount} left)</span> <input type="number" class="numberInput restDice" data-row="${i}" min="0" max="${d.currentCount}" step="1" value="0"></label>`
+            ? `<label class="restRow">${d.dieSize} <span class="restNote">(${d.currentCount} left)</span> ${stepper(`class="numberInput restDice" data-row="${i}" max="${d.currentCount}"`)}</label>`
             : "").join("") + `</div>`;
     }
     else{html += `<p class="restNote">No hit dice left. They come back on a long rest.</p>`;}
@@ -260,15 +263,15 @@ async function shortRestPopup(who, fromDm)
     if(canRecover)
     {
         html += `<h4 class="restHeading">Arcane Recovery <span class="restNote">(once per long rest: up to ${recoveryBudget} spell level${recoveryBudget == 1 ? "" : "s"} of slots, none 6th or higher)</span></h4><div class="restRows">`
-            + recoverable.map((l) => `<label class="restRow">Level ${l} <span class="restNote">(${used[l].length} used)</span> <input type="number" class="numberInput restRecover" data-level="${l}" min="0" max="${used[l].length}" step="1" value="0"></label>`).join("")
-            + `</div><p class="restNote restWarn" id="restRecoverWarn" hidden>That's more than ${recoveryBudget} spell level${recoveryBudget == 1 ? "" : "s"}.</p>`;
+            + recoverable.map((l) => `<label class="restRow">Level ${l} <span class="restNote">(${used[l].length} used)</span> ${stepper(`class="numberInput restRecover" data-level="${l}" max="${used[l].length}"`)}</label>`).join("")
+            + `</div>`;
     }
 
     html += remindersHtml(remindersFor(classes.filter((c) => !(c.name == "Warlock" && onlyWarlock) && !(c.name == "Wizard" && canRecover)), "short"));
 
     let doc = popupDoc();
     let waiting = showPopup({title: `Short Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
-        buttons: [{label: fromDm ? "Skip" : "Cancel", value: null}, {label: "Take Short Rest", value: true, primary: true}]});
+        buttons: [{label: "Take Short Rest", value: true, primary: true}, {label: fromDm ? "Skip" : "Cancel", value: null}]});
 
     //Read the boxes as they change (the popup is gone by the time it answers)
     let box = [...doc.querySelectorAll(".restPopup")].pop();
@@ -277,14 +280,26 @@ async function shortRestPopup(who, fromDm)
     let recover = {};
     for(let input of box.querySelectorAll(".restDice")){input.oninput = () => {spend[num(input.dataset.row)] = clamp(input);};}
     let primary = box.querySelector(".popupPrimary");
+    for(let step of box.querySelectorAll(".restStep"))
+    {
+        step.onclick = () =>
+        {
+            let input = step.parentElement.querySelector("input");
+            input.value = Math.max(0, Math.min(num(input.value) + num(step.dataset.step), num(input.max)));
+            input.dispatchEvent(new Event("input"));
+        };
+    }
     for(let input of box.querySelectorAll(".restRecover"))
     {
         input.oninput = () =>
         {
-            recover[num(input.dataset.level)] = clamp(input);
-            let total = Object.entries(recover).reduce((sum, [l, n]) => sum + l * n, 0);
-            box.querySelector("#restRecoverWarn").hidden = total <= recoveryBudget;
-            primary.disabled = total > recoveryBudget;
+            //Each level can only go up to what's left of the budget
+            let level = num(input.dataset.level);
+            let others = Object.entries(recover).reduce((sum, [l, n]) => sum + (num(l) == level ? 0 : l * n), 0);
+            let fits = Math.floor((recoveryBudget - others) / level);
+            let v = Math.max(0, Math.min(num(input.value), num(input.max), fits));
+            if(String(v) != input.value){input.value = v;}
+            recover[level] = v;
         };
     }
 
@@ -371,7 +386,7 @@ async function confirmLongRest(who)
         let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
             + remindersHtml(remindersFor(classesOf(who), "long"));
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
-            buttons: [{label: "Cancel", value: null}, {label: "Take Long Rest", value: true, primary: true}]});
+            buttons: [{label: "Take Long Rest", value: true, primary: true}, {label: "Cancel", value: null}]});
         if(!go){return;}
         let hp = longRest(who);
         sendDiscordMessage(`${nameOf(who)} took a long rest: HP back to full (${hp.max}/${hp.max}), and all hit dice and spell slots restored.`);
@@ -420,7 +435,7 @@ async function dmRest()
 
         let doc = popupDoc();
         let waiting = showPopup({title: "Rest the party", html, boxClass: "restPopup",
-            buttons: [{label: "Cancel", value: null}, {label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}]});
+            buttons: [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}, {label: "Cancel", value: null}]});
         let box = [...doc.querySelectorAll(".restPopup")].pop();
         let picked = new Set(players);
         for(let tick of box.querySelectorAll(".restCheck input")){tick.onchange = () => {tick.checked ? picked.add(tick.value) : picked.delete(tick.value);};}
