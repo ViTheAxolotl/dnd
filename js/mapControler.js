@@ -29,6 +29,7 @@
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
+import { tidyCodes } from './spellText.js';
 import { fullScreenButton, isFull } from './fullScreen.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
@@ -1783,7 +1784,7 @@ function setUpText(current, lst, plainOnly = false)
     //Written with the formatting toolbar: cards show it as written; messages get it as plain lines
     if(isRich(fullText))
     {
-        if(!plainOnly){txt.push(`<div class="richText">${richHtml(fullText)}</div>`); return txt;}
+        if(!plainOnly){txt.push(`<div class="richText">${tidyCodes(richHtml(fullText))}</div>`); return txt;}
         fullText = richToCodes(fullText);
     }
 
@@ -1817,7 +1818,8 @@ function setUpText(current, lst, plainOnly = false)
             }
         }
         
-        return txt;
+        return txt.map((line) => line == " " ? line : tidyCodes(line)); //Roll codes read as plain dice ({@damage 2d6} → 2d6); the saved text keeps them
+
     }
     
     else
