@@ -155,13 +155,30 @@ async function describe(a)
 /**
  * Right-click on an ability: open it in the Actions tab ready to use, like right-clicking on
  * the sheet (mapControler's openToUse). If the site's lists don't have it, say so and show
- * the description instead.
+ * the description instead. Either way it counts as used.
  */
 async function use(a)
 {
     let opened = await window.openToUse?.(a.name).catch(() => false);
-    if(opened){return;}
-    return showPopup({title: a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so it can't be used from here. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});
+    if(!opened){showPopup({title: a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so one use is just marked spent. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});}
+    return true;
+}
+
+/**
+ * Right-click: uses the ability, then marks the next unused icon as spent. With none left it
+ * asks first ("Use anyway?") and marks nothing.
+ */
+async function useAndMark(a, icons)
+{
+    let free = [...icons.querySelectorAll("input[data-use]")].find((box) => !box.checked);
+    if(a.count > 0 && !free)
+    {
+        let rest = a.short ? "a short or long rest" : "a long rest";
+        let go = await showPopup({title: a.name, message: `You have no uses of ${a.name} left until ${rest}. Use it anyway?`,
+            buttons: [{label: "Use anyway", value: true, primary: true}, {label: "Cancel", value: false}]});
+        if(!go){return;}
+    }
+    if(await use(a) && free){free.checked = true; free.onchange();}
 }
 
 /** Saved keys of used racial abilities to clear on a rest ("long": all, "short": the short-rest ones). */
@@ -223,8 +240,7 @@ export function setUpRaceUses(character)
                 for(let a of info.abilities)
                 {
                     let item = el("div", "raceUse");
-                    item.title = `${a.tip}\nClick the name for the full description, right-click to use it.`;
-                    item.oncontextmenu = (e) => {e.preventDefault(); use(a);};
+                    item.title = `${a.tip}\nClick the name for the full description, right-click to use it (marks one use spent).`;
                     let label = el("div", "raceUseName", a.name);
                     label.onclick = () => describe(a); //Clicking the name shows the description too
                     item.appendChild(label);
@@ -244,6 +260,7 @@ export function setUpRaceUses(character)
                         icons.append(box, icon);
                     }
                     item.appendChild(icons);
+                    item.oncontextmenu = (e) => {e.preventDefault(); useAndMark(a, icons);};
                     list.appendChild(item);
                 }
                 parts.push(list);

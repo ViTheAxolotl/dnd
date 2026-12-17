@@ -304,6 +304,8 @@ function init()
     for(let viewButton of viewButtons)
     {
         viewButton.onclick = showSpell;
+        let spellBox = document.getElementById(viewButton.id.slice(0, viewButton.id.length - 4));
+        for(let target of [viewButton, spellBox]){target.oncontextmenu = (e) => useFromSheet(e, spellBox.value, "spell");}
         if(document.getElementById(viewButton.id.slice(0, viewButton.id.length - 4)).value == "")
         {
             viewButton.classList.add("invisible");
@@ -312,6 +314,12 @@ function init()
 
     for(let stat of document.getElementsByClassName("expertise")){stat.onclick = handleExpertise; stat.oncontextmenu = function(e) {e.preventDefault(); handleRightClickRoll(e, "stat");};}
     
+    for(let i = 1; i <= 3; i++) //Weapons / attacks
+    {
+        let actionBox = document.getElementById(`actionName${i}`);
+        if(actionBox){actionBox.oncontextmenu = (e) => useFromSheet(e, actionBox.value, "weapon");}
+    }
+
     document.getElementById("Initiative").oncontextmenu = function(e) {e.preventDefault(); handleRightClickRoll(e, "init");};
     document.getElementById("initLabel").oncontextmenu = function(e) {e.preventDefault(); handleRightClickRoll(e, "init");};
 
@@ -937,6 +945,22 @@ try{parent.addEventListener("pagehide", autosaveNow);}catch(e){}
 function handleExit()
 {
     document.getElementById("spellFrame").classList.add("invisible");
+}
+
+/**
+ * Right-click on a spell or weapon box: pulls it up in the dashboard's Actions tab, ready for
+ * Select Targets (mapControler's openToUse). An empty box keeps the normal right-click menu.
+ * On its own (sheet.html), or if the lists don't have it, a spell shows its card instead.
+ */
+async function useFromSheet(e, name, kind)
+{
+    name = String(name ?? "").trim();
+    if(!name){return;}
+    e.preventDefault();
+    let opened = await parent.openToUse?.(name, kind).catch(() => false);
+    if(opened){return;}
+    if(kind == "spell"){return showSpellByName(name);}
+    showPopup({title: name, message: parent.openToUse ? `${name} isn't in the site's weapon or ability lists yet, so it can't be pulled up in Actions.` : "Open the dashboard to use this from the Actions tab."});
 }
 
 /**

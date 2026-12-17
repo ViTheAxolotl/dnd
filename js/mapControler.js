@@ -3036,19 +3036,28 @@ window.handleUseAction = handleUseAction;
  * upcast, advantage and Select Targets options). Used by right-click on a racial ability.
  * Spells missing from the list are looked up (Open5e). Resolves false when neither list has it.
  */
-async function openToUse(name)
+async function openToUse(name, kind = null)
 {
     let lower = String(name ?? "").trim().toLowerCase();
+    let plain = lower.replace(/\s*\(.*?\)/g, "").replace(/[+-]\s*\d+/g, "").replace(/\s+/g, " ").trim(); //"Longsword +1 (versatile)" → "longsword"
     let group = null, key = null, isSpell = false;
 
-    let spell = await findSpell(name, window.wholeSpells).catch(() => null);
+    let spell = kind == "weapon" ? null : await findSpell(plain || lower, window.wholeSpells).catch(() => null);
     if(spell){group = String(spell.level); key = spell.key; isSpell = true;}
     else
     {
-        for(let [tag, list] of Object.entries(window.wholeActions ?? {}))
+        let lists = Object.entries(window.wholeActions ?? {});
+        let names = (list) => Object.keys(list ?? {}).filter((k) => k != "hold");
+        for(let [tag, list] of lists)
         {
-            let match = Object.keys(list ?? {}).find((k) => k != "hold" && k.toLowerCase() == lower);
+            let match = names(list).find((k) => k.toLowerCase() == lower || k.toLowerCase() == plain);
             if(match){group = tag; key = match; break;}
+        }
+        if(!key && kind == "weapon") //"Flame Tongue Longsword" → the Longsword card
+        {
+            let words = ` ${plain.replace(/[^a-z' ]/g, " ")} `;
+            let best = names(window.wholeActions?.["Weapons"]).filter((k) => words.includes(` ${k.toLowerCase()} `)).sort((a, b) => b.length - a.length)[0];
+            if(best){group = "Weapons"; key = best;}
         }
     }
     if(!key){return false;}
