@@ -2135,6 +2135,8 @@ body.embedded #siteList > #story
     justify-content: center;
     padding: 20px;
     background: rgba(14, 10, 8, .8);
+    overflow-y: auto;               /* a popup taller than a phone screen can still be scrolled */
+    overscroll-behavior: contain;
 }
 .statusBox
 {
@@ -2252,7 +2254,11 @@ body.embedded #siteList > #story
     width: min(920px, calc(100vw - 40px));
     height: auto;
     max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px); /* phones: the screen that's actually showing, not counting the browser bars */
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    margin: auto;
     padding: 18px 22px 20px;
     background: var(--oak);
     border-radius: var(--radius);
@@ -2390,7 +2396,7 @@ body.embedded #cover p
 }
 .popupTitle { margin: 0 0 10px; font-family: var(--font-display); color: #e6c77e; }
 .popupMessage { margin: 0 auto 6px; max-width: 640px; white-space: pre-line; text-align: left; }
-.popupButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
+.popupButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 6px -22px -20px; padding: 10px 22px 20px; position: sticky; bottom: -20px; background: var(--oak); } /* Done stays in reach at the bottom of a long popup */
 .popupButtons .gridButton { flex: 0 1 240px; margin: 0; }
 .popupSpell .card-body { text-align: left; font-size: 1.05rem; }
 .popupSpell .card-title { text-align: center; }
@@ -3312,3 +3318,7 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .raceUse .slotBarSlots { cursor: default; }
 .raceUseName { cursor: pointer; }
 .raceUseName:hover { text-decoration: underline; color: #e6c77e; }
+
+/* Phones: holding a finger on these is their right-click (viMethods longPressRightClick), so no
+   iPhone image preview / copy menu on them */
+.viewSpell, .raceUse, .expertise, #initLabel { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

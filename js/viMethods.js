@@ -635,10 +635,18 @@ export function shiftRow(row, offset)
     if(typeof window == "undefined" || !("ontouchstart" in window) || window.longPressReady){return;}
     window.longPressReady = true;
 
-    const HOLD_MS = 500;
+    const HOLD_MS = 450;
     const SLOP = 10; //How far (px) the finger may wander and still count as holding still
     let timer = null, start = null, fired = false, touching = false;
     let cancel = () => {clearTimeout(timer); timer = null;};
+    let fire = () =>
+    {
+        cancel();
+        fired = true;
+        let target = document.elementFromPoint(start.x, start.y) ?? start.target;
+        target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y, screenX: start.x, screenY: start.y, button: 2, buttons: 2}));
+        try{navigator.vibrate?.(15);}catch(err){}
+    };
 
     document.addEventListener("touchstart", (e) =>
     {
@@ -648,15 +656,8 @@ export function shiftRow(row, offset)
         if(!touching){return;}
 
         let t = e.touches[0];
-        start = {x: t.clientX, y: t.clientY, target: e.target};
-        timer = setTimeout(() =>
-        {
-            timer = null;
-            fired = true;
-            let target = document.elementFromPoint(start.x, start.y) ?? start.target;
-            target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y, screenX: start.x, screenY: start.y, button: 2, buttons: 2}));
-            try{navigator.vibrate?.(15);}catch(err){}
-        }, HOLD_MS);
+        start = {x: t.clientX, y: t.clientY, target: e.target, at: Date.now()};
+        timer = setTimeout(fire, HOLD_MS);
     }, {passive: true});
 
     document.addEventListener("touchmove", (e) =>
@@ -672,7 +673,15 @@ export function shiftRow(row, offset)
         if(fired){e.preventDefault();} //The long-press already acted: no click as well
     }, {passive: false});
 
-    document.addEventListener("touchcancel", () => {cancel(); touching = false;}, {passive: true});
+    //iPhones take over a held finger (text loupe, image preview) and cancel the touch just
+    //before the timer: a still finger held that long still counts as a long-press
+    document.addEventListener("touchcancel", () =>
+    {
+        let held = timer && start && Date.now() - start.at >= 300;
+        cancel();
+        touching = false;
+        if(held){fire();}
+    }, {passive: true});
 
     //Android sends its own right-click on a long-press: use whichever comes first, not both
     document.addEventListener("contextmenu", (e) =>
