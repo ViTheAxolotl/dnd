@@ -639,10 +639,26 @@ export function shiftRow(row, offset)
     const SLOP = 10; //How far (px) the finger may wander and still count as holding still
     let timer = null, start = null, fired = false, touching = false;
     let cancel = () => {clearTimeout(timer); timer = null;};
+    //After a long-press acts (often opening another screen under the finger), the phone would
+    //go on to select text with the same held finger: no selecting until the finger lifts
+    let docs = () => {let list = [document]; try{if(window.top.document != document){list.push(window.top.document);}}catch(e){} return list;};
+    let noSelect = (e) => e.preventDefault();
+    let blockSelect = (on) =>
+    {
+        for(let doc of docs())
+        {
+            doc.documentElement.classList.toggle("longPressing", on);
+            if(on){doc.addEventListener("selectstart", noSelect, true);}
+            else{doc.removeEventListener("selectstart", noSelect, true);}
+            try{doc.getSelection()?.removeAllRanges();}catch(e){}
+        }
+    };
     let fire = () =>
     {
         cancel();
         fired = true;
+        blockSelect(true);
+        setTimeout(() => blockSelect(false), 4000); //In case the lift never arrives (the screen changed under the finger)
         let target = document.elementFromPoint(start.x, start.y) ?? start.target;
         target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y, screenX: start.x, screenY: start.y, button: 2, buttons: 2}));
         try{navigator.vibrate?.(15);}catch(err){}
@@ -650,6 +666,7 @@ export function shiftRow(row, offset)
 
     document.addEventListener("touchstart", (e) =>
     {
+        if(document.documentElement.classList.contains("longPressing")){blockSelect(false);}
         cancel();
         fired = false;
         touching = e.touches.length == 1;
@@ -670,7 +687,7 @@ export function shiftRow(row, offset)
     {
         cancel();
         touching = false;
-        if(fired){e.preventDefault();} //The long-press already acted: no click as well
+        if(fired){e.preventDefault(); setTimeout(() => blockSelect(false), 400);} //The long-press already acted: no click as well
     }, {passive: false});
 
     //iPhones take over a held finger (text loupe, image preview) and cancel the touch just
@@ -681,6 +698,7 @@ export function shiftRow(row, offset)
         cancel();
         touching = false;
         if(held){fire();}
+        if(fired){setTimeout(() => blockSelect(false), 400);}
     }, {passive: true});
 
     //Android sends its own right-click on a long-press: use whichever comes first, not both
