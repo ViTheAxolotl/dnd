@@ -175,7 +175,12 @@ function remindersFor(classes, type)
 /** A number box with the dashboard's + and - buttons either side. */
 const stepper = (attrs) => `<span class="restStepper"><button type="button" class="inOrDe restStep" data-step="1">+</button><input type="number" ${attrs} min="0" step="1" value="0"><button type="button" class="inOrDe restStep" data-step="-1">-</button></span>`;
 
-const remindersHtml = (list) => list.length ? `<div class="restReminders"><p>Also comes back (track these yourself):</p><ul>${list.map((r) => `<li>${r}</li>`).join("")}</ul></div>` : "";
+/** The "Also comes back" list: the racial abilities first (tracked for you), then the class reminders. */
+const remindersHtml = (list, race = null) =>
+{
+    let items = (race ? [`<b>${esc(race.title)}:</b> ${esc(race.list)} (tracked for you).`] : []).concat(list);
+    return items.length ? `<div class="restReminders"><p>Also comes back:</p><ul>${items.map((r) => `<li>${r}</li>`).join("")}</ul></div>` : "";
+};
 
 /* ------------------------------------------------------------------------------------ *
  *  The button                                                                           *
@@ -261,7 +266,6 @@ async function shortRestPopup(who, fromDm)
 
     if(onlyWarlock && Object.keys(used).length){html += `<p class="restLine">Your used Pact Magic slots will come back.</p>`;}
     let raceShortLine = raceLine(who, "short");
-    html += raceHtml(raceShortLine);
 
     if(canRecover)
     {
@@ -270,7 +274,7 @@ async function shortRestPopup(who, fromDm)
             + `</div>`;
     }
 
-    html += remindersHtml(remindersFor(classes.filter((c) => !(c.name == "Warlock" && onlyWarlock) && !(c.name == "Wizard" && canRecover)), "short"));
+    html += remindersHtml(remindersFor(classes.filter((c) => !(c.name == "Warlock" && onlyWarlock) && !(c.name == "Wizard" && canRecover)), "short"), raceShortLine);
 
     let doc = popupDoc();
     let waiting = showPopup({title: `Short Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
@@ -406,8 +410,7 @@ async function confirmLongRest(who)
     {
         let race = raceLine(who, "long");
         let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
-            + raceHtml(race)
-            + remindersHtml(remindersFor(classesOf(who), "long"));
+            + remindersHtml(remindersFor(classesOf(who), "long"), race);
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
             buttons: [{label: "Take Long Rest", value: true, primary: true}, {label: "Cancel", value: null}]});
         if(!go){return;}
