@@ -10,7 +10,8 @@
  * they have no uses to track.
  *
  * The race comes from the sheet's Race box. If it doesn't say which subrace ("Elf" rather than
- * "High Elf"), the section shows a dropdown to pick one, saved as stats/subrace.
+ * "High Elf"), the section shows a dropdown to pick one. The pick is written into the Race box
+ * ("High Elf") and saved as stats/subrace.
  */
 import { setDoc } from './viMethods.js';
 
@@ -96,6 +97,13 @@ const RACES = [
         ]}
 ];
 
+/** What the Race box should say for a race and subrace ("High Elf", "Fire Genasi", "Stone Goliath"). */
+function fullRaceName(race, sub)
+{
+    let subName = race.subs[sub].name;
+    return subName.includes(race.name) || race.key == "elf" ? subName : `${subName} ${race.name}`;
+}
+
 const hasWord = (text, word) => new RegExp(`(^|[^a-z])${word.replace(/[-]/g, "[- ]?")}($|[^a-z])`, "i").test(text);
 
 /**
@@ -175,7 +183,12 @@ export function setUpRaceUses(character)
                 let select = el("select");
                 select.appendChild(new Option("Choose…", ""));
                 for(let [k, s] of Object.entries(info.race.subs)){select.appendChild(new Option(s.name, k));}
-                select.onchange = () => {if(select.value){setDoc(`playerChar/${who}/stats/subrace`, select.value);}};
+                select.onchange = () =>
+                {
+                    if(!select.value){return;}
+                    setDoc(`playerChar/${who}/stats/subrace`, select.value);
+                    setDoc(`playerChar/${who}/stats/race`, fullRaceName(info.race, select.value)); //The sheet's Race box says it too
+                };
                 pick.appendChild(select);
                 parts.push(pick);
             }

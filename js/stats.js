@@ -337,7 +337,7 @@ function followLiveChanges()
     {
         let s = snapshot.val();
         if(!s){return;}
-        for(let id of ["currentHp", "tempHp", "maxHp"])
+        for(let id of ["currentHp", "tempHp", "maxHp", "race"])
         {
             let box = document.getElementById(id);
             if(box && s[id] != null && document.activeElement != box && box.value != String(s[id])){box.value = s[id];}
