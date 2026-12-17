@@ -3031,6 +3031,44 @@ function handleUseAction(targets, manual = null)
 window.handleUseAction = handleUseAction;
 
 /**
+ * Opens a spell or ability by name in the Actions tab, ready to use, like picking it there by
+ * hand: the Actions tab, then its spell level / ability tag, then its card (which shows the
+ * upcast, advantage and Select Targets options). Used by right-click on a racial ability.
+ * Spells missing from the list are looked up (Open5e). Resolves false when neither list has it.
+ */
+async function openToUse(name)
+{
+    let lower = String(name ?? "").trim().toLowerCase();
+    let group = null, key = null, isSpell = false;
+
+    let spell = await findSpell(name, window.wholeSpells).catch(() => null);
+    if(spell){group = String(spell.level); key = spell.key; isSpell = true;}
+    else
+    {
+        for(let [tag, list] of Object.entries(window.wholeActions ?? {}))
+        {
+            let match = Object.keys(list ?? {}).find((k) => k != "hold" && k.toLowerCase() == lower);
+            if(match){group = tag; key = match; break;}
+        }
+    }
+    if(!key){return false;}
+
+    document.querySelector('.firstMenu[name="actions"]')?.click();
+    let buttons = [...(isSpell ? spellBtn : actionBtn)].filter((button) => !button.classList.contains("create"));
+    let tab = buttons.find((button) => button.name == group);
+    if(!tab){return false;}
+    searchFromCard = false;
+    searchBar[0].value = key;
+    tab.click(); //Shows that list, filtered to this name
+    let card = [...document.querySelectorAll("#cards .card-body")].find((c) => (c.childNodes[0]?.innerHTML ?? c.innerHTML) == key);
+    if(!card){return false;}
+    card.click(); //Selects it and shows its options (Select Targets...)
+    card.scrollIntoView({behavior: "smooth", block: "center"});
+    return true;
+}
+window.openToUse = openToUse;
+
+/**
  * Gets the number to add to an attack roll ("@damage") or the save DC to beat ("@save").
  * The DM is always asked (and the answer is remembered). Players use their saved spell
  * bonus / spell DC, and are asked only if it's missing.

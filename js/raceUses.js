@@ -1,7 +1,7 @@
 /**
  * Racial abilities with limited uses, on the dashboard under the spell-slot table. The section
  * is labelled with the race ("Fire Genasi") and has a row per ability with one icon per use.
- * Click an icon to mark it used, click its name or right-click it for its description; a long rest brings them all back (a short rest brings back
+ * Click an icon to mark it used, click its name for its description, right-click it to use it (Actions tab); a long rest brings them all back (a short rest brings back
  * the ones marked `short`). Uses are saved as playerChar/<char>/stats/race-<id>-<n>.
  *
  * Races: the base races from the 2014 and 2024 Player's Handbooks (the 2024 version where both
@@ -152,6 +152,18 @@ async function describe(a)
     return showPopup({title: a.name, message: a.desc ?? a.tip, boxClass: "restPopup"}); //(restPopup: left-aligned, no indent)
 }
 
+/**
+ * Right-click on an ability: open it in the Actions tab ready to use, like right-clicking on
+ * the sheet (mapControler's openToUse). If the site's lists don't have it, say so and show
+ * the description instead.
+ */
+async function use(a)
+{
+    let opened = await window.openToUse?.(a.name).catch(() => false);
+    if(opened){return;}
+    return showPopup({title: a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so it can't be used from here. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});
+}
+
 /** Saved keys of used racial abilities to clear on a rest ("long": all, "short": the short-rest ones). */
 export function raceUsesToClear(stats, type)
 {
@@ -211,8 +223,8 @@ export function setUpRaceUses(character)
                 for(let a of info.abilities)
                 {
                     let item = el("div", "raceUse");
-                    item.title = `${a.tip}\nClick the name or right-click for the full description.`;
-                    item.oncontextmenu = (e) => {e.preventDefault(); describe(a);};
+                    item.title = `${a.tip}\nClick the name for the full description, right-click to use it.`;
+                    item.oncontextmenu = (e) => {e.preventDefault(); use(a);};
                     let label = el("div", "raceUseName", a.name);
                     label.onclick = () => describe(a); //Clicking the name shows the description too
                     item.appendChild(label);
