@@ -314,14 +314,35 @@ export function descriptionHtml(description)
  */
 export function tidyCodes(text)
 {
-    return String(text ?? "")
-        .replace(/\{@scaledamage\s+[^|}]*\|[^|}]*\|([^}]*)\}/gi, "$1")
-        .replace(/\{@(damage|save|sDice|temp)\s+([^}]*)\}/gi, "$2")
+    let t = String(text ?? "").replace(/\{@enter\}/gi, "\u0001").replace(/\{@Choice\}/gi, "\u0002"); //The caller's; put back at the end
+    let word = (tag, body) =>
+    {
+        let parts = body.split("|");
+        switch(tag.toLowerCase())
+        {
+            case "scaledamage": return parts[2] ?? parts[0];
+            case "damage": case "save": case "sdice": case "temp": case "dice": return parts[0];
+            case "chance": return `${parts[0]} percent`;
+            case "d20": return /^[+-]/.test(parts[0]) ? parts[0] : `+${parts[0]}`;
+            case "skill": case "summon": case "rage": case "respond": case "absorb": case "sneak": case "infuserate": case "infused": return ""; //Only steer the rolls
+            default: return parts[0]; //{@creature bat}, {@condition Prone}, {@spell Light|PHB} → the name
+        }
+    };
+    for(let n = 0; n < 4; n++) //Innermost first: {@filter text {@creature bat}|...}
+    {
+        let next = t.replace(/\{@([a-z]\w*)\s*([^{}]*)\}/gi, (m, tag, body) => word(tag, body.trim()));
+        if(next == t){break;}
+        t = next;
+    }
+    return t
         .replace(/(\bDC\s*)?\{DC\s*(\d+)\}/gi, "DC $2")
-        .replace(/\{@(?!choice\b|enter\b)[^}]*\}/gi, "")    //{@Rage}, {@skill ...}, {@Summon ...}, {@respond}...
-        .replace(/\{[+-]?\$[^}]*\}/g, "")                    //{+$spellBonus$toHit}
-        .replace(/\$(\w+)\$/g, "$1")                          //$spellBonus$ → spellBonus
+        .replace(/\{@?[+-][^{}]*\}/g, "")          //{+$spellBonus$toHit}, {@+5toHit}
+        .replace(/\{\w+\}/g, "")                   //{noRage}
+        .replace(/\|[^\s{}|]*(\|[^{}]*)?\}/g, "")   //Leftovers of a broken code: "choices|bestiary|Miscellaneous=Familiar}"
+        .replace(/[{}]/g, "")
+        .replace(/\$(\w+)\$/g, "$1")                //$spellBonus$ → spellBonus
         .replace(/[ \t]{2,}/g, " ")
         .replace(/\s+([.,;:])/g, "$1")
+        .replace(/\u0001/g, "{@enter}").replace(/\u0002/g, "{@Choice}")
         .trim();
 }

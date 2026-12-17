@@ -915,6 +915,29 @@ export function sampleStats(chars)
 }
 
 /**
+ * Phones: keeps a popup on the part of the page that's actually on screen. When the page is
+ * zoomed, or the browser bars change size, "the screen" for CSS isn't what you see, so the
+ * popup could run off the edge with its buttons out of reach. Returns a function that stops it.
+ */
+function fitToScreen(doc, backdrop, box)
+{
+    let win = doc.defaultView;
+    let vv = win?.visualViewport;
+    if(!vv){return () => {};}
+    let fit = () =>
+    {
+        let zoom = vv.scale || 1; //Pinch-zoomed in: shown at its normal size anyway
+        let width = vv.width * zoom, height = vv.height * zoom, pad = Math.min(20, width * .04);
+        Object.assign(backdrop.style, {inset: "auto", left: `${vv.offsetLeft}px`, top: `${vv.offsetTop}px`, width: `${width}px`, height: `${height}px`, padding: `${pad}px`, transform: zoom == 1 ? "" : `scale(${1 / zoom})`, transformOrigin: "0 0"});
+        box.style.maxHeight = `${Math.max(200, height - 2 * pad)}px`;
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit);};
+}
+
+/**
  * Shows the site's popup box on the top page (so a popup from a zoomed frame, like the
  * character sheet, is shown full size): a framed box over a dimmed page, buttons at the
  * bottom in the middle. Clicking the dim area or pressing Esc closes it.
@@ -949,7 +972,8 @@ export function showPopup({title = "", message = "", html = "", boxClass = "", i
             box.appendChild(field);
         }
 
-        let close = (value) => {doc.removeEventListener("keydown", keys, true); backdrop.remove(); resolve(value);};
+        let stopFit = () => {};
+        let close = (value) => {doc.removeEventListener("keydown", keys, true); stopFit(); backdrop.remove(); resolve(value);};
         let primaryValue = () => {let b = buttons.find((b) => b.primary); return field ? field.value : b?.value;};
         let keys = (e) =>
         {
@@ -969,8 +993,9 @@ export function showPopup({title = "", message = "", html = "", boxClass = "", i
         backdrop.onclick = (e) => {if(e.target == backdrop && !stayOpen){close(null);}}; //stayOpen: only its own buttons close it
         backdrop.appendChild(box);
         doc.body.appendChild(backdrop);
+        stopFit = fitToScreen(doc, backdrop, box);
         doc.addEventListener("keydown", keys, true);
-        (field ?? row.querySelector(".popupPrimary"))?.focus();
+        (field ?? row.querySelector(".popupPrimary"))?.focus({preventScroll: true});
         field?.select();
     });
 }
