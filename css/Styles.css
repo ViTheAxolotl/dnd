@@ -3290,3 +3290,13 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 
 /* + and - buttons: a plain font, so the "-" sits level (the body font slants it) */
 .inOrDe, .gridButton.inOrDe { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-weight: 600; }
+
+/* ---- Spell-slot table under Change Status (js/slotBar.js) ---- */
+#slotBar { margin: 12px 0 4px; }
+.slotBarTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.slotBarTable td { padding: 4px 2px; border: 1px solid var(--brass-dim); text-align: center; vertical-align: top; }
+.slotBarLevel { font-size: .85rem; margin-bottom: 4px; white-space: nowrap; }
+.slotBarSlots { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; min-height: 26px; }
+.slotBarSlots .spell-slot-label { width: 26px; height: 26px; }
+.slotBarSlots input { display: none; }
+.slotBarEmpty { opacity: .45; }
