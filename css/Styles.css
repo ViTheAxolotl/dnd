@@ -2254,7 +2254,7 @@ body.embedded #siteList > #story
     width: min(920px, calc(100vw - 40px));
     height: auto;
     max-height: calc(100vh - 40px);
-    max-height: calc(100dvh - 40px); /* phones: the screen that's actually showing, not counting the browser bars */
+    max-height: calc(100svh - 40px); /* phones: the screen with the browser bars showing, so nothing ends up under them */
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -2398,6 +2398,7 @@ body.embedded #cover p
 .popupMessage { margin: 0 auto 6px; max-width: 640px; white-space: pre-line; text-align: left; }
 .popupButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 6px -22px -20px; padding: 10px 22px 20px; position: sticky; bottom: -20px; background: var(--oak); } /* Done stays in reach at the bottom of a long popup */
 .popupButtons .gridButton { flex: 0 1 240px; margin: 0; }
+@media (max-width: 600px) { .popupButtons .gridButton { flex: 1 1 120px; } } /* Phones: two buttons side by side, not stacked */
 .popupSpell .card-body { text-align: left; font-size: 1.05rem; }
 .popupSpell .card-title { text-align: center; }
 .popupSpell .card-text { margin: 4px 0; }

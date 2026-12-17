@@ -273,11 +273,12 @@ export function parseAbilityText(raw)
 /**
  * A spell or ability description as card HTML, laid out like the dashboard's cards: each line
  * its own paragraph, {@Choice} lines as a bullet list and {@enter} starting a new paragraph.
- * Roll codes like {@damage 2d6} stay visible, as they do on the dashboard.
+ * Roll codes are tidied for reading ({@damage 2d6} shows as 2d6); the saved text keeps them,
+ * since the rolls need them.
  */
 export function descriptionHtml(description)
 {
-    if(isRich(description)){return `<div class="richText card-text">${sanitizeRich(description)}</div>`;} //Written with the formatting toolbar
+    if(isRich(description)){return `<div class="richText card-text">${tidyCodes(sanitizeRich(description))}</div>`;} //Written with the formatting toolbar
 
     let lines = String(description ?? "").replace(/\\n/g, "\n").split("\n");
     let html = "";
@@ -292,14 +293,35 @@ export function descriptionHtml(description)
         if(choice && choice[1].trim() == "")
         {
             if(!list){html += `<ul class="cardList">`; list = true;}
-            html += `<li>${choice[2]}</li>`;
+            html += `<li>${tidyCodes(choice[2])}</li>`;
             continue;
         }
 
         if(list){html += "</ul>"; list = false;}
+        line = tidyCodes(line);
+        if(line == ""){continue;}
         html += line.split(/\{@enter\}/i).map((part) => part.trim()).filter(Boolean).map((part) => `<p class="card-text">${part}</p>`).join("");
     }
 
     if(list){html += "</ul>";}
     return html;
+}
+
+/**
+ * Roll codes as plain words, for showing only: {@damage 8d6} → 8d6, {@scaledamage 8d6|3-9|1d6}
+ * → 1d6, {DC15} → DC 15. Codes that only steer the rolls ({+$spellBonus$toHit}, {@Rage},
+ * {@skill Perception}, ...) are left out. {@Choice} and {@enter} are handled by the caller.
+ */
+export function tidyCodes(text)
+{
+    return String(text ?? "")
+        .replace(/\{@scaledamage\s+[^|}]*\|[^|}]*\|([^}]*)\}/gi, "$1")
+        .replace(/\{@(damage|save|sDice|temp)\s+([^}]*)\}/gi, "$2")
+        .replace(/(\bDC\s*)?\{DC\s*(\d+)\}/gi, "DC $2")
+        .replace(/\{@(?!choice\b|enter\b)[^}]*\}/gi, "")    //{@Rage}, {@skill ...}, {@Summon ...}, {@respond}...
+        .replace(/\{[+-]?\$[^}]*\}/g, "")                    //{+$spellBonus$toHit}
+        .replace(/\$(\w+)\$/g, "$1")                          //$spellBonus$ → spellBonus
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\s+([.,;:])/g, "$1")
+        .trim();
 }
