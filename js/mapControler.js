@@ -61,6 +61,7 @@ let actionBtn;
 let wholeRolls = {};
 let currentLv;
 let spellLevel;
+let freeCast = null; //A spell opened from a racial ability: cast without a slot
 let curClass;
 let searchBar = document.getElementsByName("search");
 let upper = document.getElementById("cards");
@@ -1944,6 +1945,7 @@ async function searchLookup()
  */
 function handleCardClick()
 {
+    freeCast = null; //Picked by hand: a normal cast (openToUse sets it again for a racial spell)
     let children = this.childNodes; 
     let currentTitle = children[0].innerHTML; //Get title from card
     
@@ -2361,6 +2363,7 @@ function handleUseAction(targets, manual = null)
 
     let description = richToCodes(listOf[lastUse]["description"]); //Plain text with roll codes, even if written with formatting
     discription = description;
+    if(!manual && spellLevel && spellLevel != "0"){spendSpellSlot(parseInt(spellLevel) + (upcast[0]?.selectedIndex ?? 0), lastUse);}
     
     useInfo = setUpText(lastUse, listOf, true);
     useInfo = useInfo.join("\n");
@@ -3036,7 +3039,26 @@ window.handleUseAction = handleUseAction;
  * upcast, advantage and Select Targets options). Used by right-click on a racial ability.
  * Spells missing from the list are looked up (Open5e). Resolves false when neither list has it.
  */
-async function openToUse(name, kind = null)
+/**
+ * Casting a levelled spell marks one slot of that level used on the caster's sheet (the
+ * upcast level when one is picked). Not for monsters, or for a racial ability's free cast.
+ * With none of that level left it says so (nothing is marked).
+ */
+function spendSpellSlot(level, name)
+{
+    if(freeCast && freeCast == name){freeCast = null; return;}
+    let who = portraitCharacter();
+    let stats = who ? window.wholeChar?.[who]?.["stats"] : null;
+    if(!stats){return;}
+    let count = parseInt(stats[`level${level}-slot`]) || 0;
+    for(let i = 0; i < count; i++)
+    {
+        if(stats[`level${level}-cb-${i}`] != true){stats[`level${level}-cb-${i}`] = true; setDoc(`playerChar/${who}/stats/level${level}-cb-${i}`, true); return;}
+    }
+    showPopup({title: name, message: count ? `You have no level ${level} spell slots left, so none were marked used.` : `You have no level ${level} spell slots on your sheet, so none were marked used.`});
+}
+
+async function openToUse(name, kind = null, free = false)
 {
     let lower = String(name ?? "").trim().toLowerCase();
     let plain = lower.replace(/\s*\(.*?\)/g, "").replace(/[+-]\s*\d+/g, "").replace(/\s+/g, " ").trim(); //"Longsword +1 (versatile)" → "longsword"
@@ -3072,6 +3094,7 @@ async function openToUse(name, kind = null)
     let card = [...document.querySelectorAll("#cards .card-body")].find((c) => (c.childNodes[0]?.innerHTML ?? c.innerHTML) == key);
     if(!card){return false;}
     card.click(); //Selects it and shows its options (Select Targets...)
+    if(free && isSpell){freeCast = key;} //A racial spell: no slot when it's cast
     card.scrollIntoView({behavior: "smooth", block: "center"});
     return true;
 }

@@ -159,7 +159,7 @@ async function describe(a)
  */
 async function use(a)
 {
-    let opened = await window.openToUse?.(a.name).catch(() => false);
+    let opened = await window.openToUse?.(a.name, null, true).catch(() => false);
     if(!opened){showPopup({title: a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so one use is just marked spent. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});}
     return true;
 }
