@@ -3310,3 +3310,5 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .raceUse { text-align: center; cursor: help; }
 .raceUseName { font-size: .85rem; margin-bottom: 4px; white-space: nowrap; }
 .raceUse .slotBarSlots { cursor: default; }
+.raceUseName { cursor: pointer; }
+.raceUseName:hover { text-decoration: underline; color: #e6c77e; }

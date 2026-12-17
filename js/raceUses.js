@@ -1,7 +1,7 @@
 /**
  * Racial abilities with limited uses, on the dashboard under the spell-slot table. The section
  * is labelled with the race ("Fire Genasi") and has a row per ability with one icon per use.
- * Click an icon to mark it used, right-click an ability for its description; a long rest brings them all back (a short rest brings back
+ * Click an icon to mark it used, click its name or right-click it for its description; a long rest brings them all back (a short rest brings back
  * the ones marked `short`). Uses are saved as playerChar/<char>/stats/race-<id>-<n>.
  *
  * Races: the base races from the 2014 and 2024 Player's Handbooks (the 2024 version where both
@@ -211,9 +211,11 @@ export function setUpRaceUses(character)
                 for(let a of info.abilities)
                 {
                     let item = el("div", "raceUse");
-                    item.title = `${a.tip}\nRight-click for the full description.`;
+                    item.title = `${a.tip}\nClick the name or right-click for the full description.`;
                     item.oncontextmenu = (e) => {e.preventDefault(); describe(a);};
-                    item.appendChild(el("div", "raceUseName", a.name));
+                    let label = el("div", "raceUseName", a.name);
+                    label.onclick = () => describe(a); //Clicking the name shows the description too
+                    item.appendChild(label);
                     let icons = el("div", "slotBarSlots");
                     for(let n = 0; n < a.count; n++)
                     {
