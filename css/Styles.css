@@ -803,6 +803,15 @@ table, .itemSearch, #itemImg
     display: none;
 }
 
+.acRow
+{
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.acRow #restBtn { margin: 0; padding: 4px 16px; }
+
 #ac, #infusionRate, #inspo
 {
     grid-column: 1 / -1;
@@ -3262,3 +3271,23 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 }
 #uploadBTN::file-selector-button:hover { border-color: var(--brass); }
 
+
+/* ---- Rest popup (js/rest.js) ---- */
+.restPopup { width: min(560px, 100%); }
+.restPopup .popupBody { text-align: left; }
+.restLine { margin: 4px 0; }
+.restNote { font-size: .9rem; opacity: .8; }
+.restWarn { color: #f0a080; opacity: 1; }
+.restHeading { margin: 14px 0 6px; font-size: 1.1rem; color: #e6c77e; }
+.restRows { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.restRow { display: flex; align-items: center; gap: 8px; }
+.restRow .numberInput { width: 70px; height: 34px; margin: 0; }
+.restBig { margin: 8px 0; font-size: 2rem; text-align: center; color: #e6c77e; font-family: var(--font-display); }
+.restReminders { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--brass-dim); }
+.restReminders p { margin: 0 0 4px; }
+.restReminders ul { margin: 0; padding-left: 20px; }
+.restChecklist { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.restCheck { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.popupPrimary:disabled { opacity: .5; cursor: not-allowed; }
+.restPopup p { text-indent: 0; }
+.restPopup .popupButtons .gridButton { flex: 0 1 150px; }

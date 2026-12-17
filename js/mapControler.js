@@ -31,6 +31,7 @@ import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBe
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { fullScreenButton, isFull } from './fullScreen.js';
 import { setUpPortrait } from './portrait.js';
+import { setUpRest, checkRestRequest } from './rest.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -129,8 +130,10 @@ export function setWholeCharCont(data)
     {
         firstRun = false;
         init();
+        setUpRest(document.getElementById("restBtn"));
         displayInteractive(); //A popup the DM sent in the last few minutes
     }
+    checkRestRequest(data); //A short rest the DM called
 
     if(window.wholeChar[window.player]["bardicInspo"])
     {
