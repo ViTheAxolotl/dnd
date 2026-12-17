@@ -260,6 +260,8 @@ async function shortRestPopup(who, fromDm)
     else{html += `<p class="restNote">No hit dice left. They come back on a long rest.</p>`;}
 
     if(onlyWarlock && Object.keys(used).length){html += `<p class="restLine">Your used Pact Magic slots will come back.</p>`;}
+    let raceShortLine = raceLine(who, "short");
+    html += raceHtml(raceShortLine);
 
     if(canRecover)
     {
@@ -379,6 +381,19 @@ async function shortRestPopup(who, fromDm)
     await showPopup({title: "Short Rest done", html: result, boxClass: "restPopup"});
 }
 
+/** {title: "Fire Genasi", list: "Burning Hands and Flame Blade"} for the racial abilities a rest brings back, or "". */
+function raceLine(who, type)
+{
+    let info = raceInfo(stats(who));
+    let names = (info?.abilities ?? []).filter((a) => type == "long" || a.short).map((a) => a.name);
+    if(!names.length){return "";}
+    let list = names.length == 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    return {title: info.title, list, many: names.length > 1};
+}
+
+const raceHtml = (r) => r ? `<p class="restLine"><b>${esc(r.title)}:</b> ${esc(r.list)} ${r.many ? "come" : "comes"} back.</p>` : "";
+const raceText = (r) => r ? ` ${r.title}: ${r.list} ${r.many ? "come" : "comes"} back.` : "";
+
 /* ------------------------------------------------------------------------------------ *
  *  Long rest                                                                            *
  * ------------------------------------------------------------------------------------ */
@@ -389,14 +404,16 @@ async function confirmLongRest(who)
     open = true;
     try
     {
-        let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice, spell slots and racial ability uses come back, and death saves are cleared.</p>`
+        let race = raceLine(who, "long");
+        let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
+            + raceHtml(race)
             + remindersHtml(remindersFor(classesOf(who), "long"));
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
             buttons: [{label: "Take Long Rest", value: true, primary: true}, {label: "Cancel", value: null}]});
         if(!go){return;}
         let hp = longRest(who);
-        sendDiscordMessage(`${nameOf(who)} took a long rest: HP back to full (${hp.max}/${hp.max}), and all hit dice and spell slots restored.`);
-        await showPopup({title: "Long Rest done", html: `<p class="restBig">${hp.max} / ${hp.max} HP</p><p class="restLine">Hit dice and spell slots restored.</p>`, boxClass: "restPopup"});
+        sendDiscordMessage(`${nameOf(who)} took a long rest: HP back to full (${hp.max}/${hp.max}), and all hit dice and spell slots restored.${raceText(race)}`);
+        await showPopup({title: "Long Rest done", html: `<p class="restBig">${hp.max} / ${hp.max} HP</p><p class="restLine">Hit dice and spell slots restored.</p>` + raceHtml(race), boxClass: "restPopup"});
     }
     finally{open = false;}
 }
@@ -455,8 +472,8 @@ async function dmRest()
         if(choice == "long")
         {
             for(let c of who){longRest(c);}
-            sendDiscordMessage(`${names} took a long rest: HP back to full, and all hit dice and spell slots restored.`);
-            await showPopup({title: "Long Rest done", message: `${names}: HP back to full, and all hit dice and spell slots restored.`});
+            sendDiscordMessage(`${names} took a long rest: HP back to full, and all hit dice, spell slots and racial abilities restored.`);
+            await showPopup({title: "Long Rest done", message: `${names}: HP back to full, and all hit dice, spell slots and racial abilities restored.`});
         }
         else
         {
