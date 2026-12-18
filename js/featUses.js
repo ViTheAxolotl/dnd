@@ -15,6 +15,11 @@
  * A Halfling's own Lucky trait isn't taken for the feat unless the entry talks about luck points
  * or calls it a feat. Magic Initiate can be taken more than once: each one gets its own row
  * ("Magic Initiate (Wizard)").
+ *
+ * Feats that let you pick a spell (Magic Initiate, Fey Touched, Shadow Touched) ask which one
+ * the first time (a dropdown of the level 1 spells), saved as stats/featChoice-<id>. Then the
+ * row shows just that spell: right-click opens it in Actions, its name shows the spell card
+ * (which says which feat it's from), ✎ changes it.
  */
 import { makeUseRow, tickUses } from './raceUses.js';
 import { setDoc, showPopup } from './viMethods.js';
