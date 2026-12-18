@@ -1,5 +1,5 @@
 /**
- * fullScreen.js — the full-screen button (the same file is on the D&D site and the Sheets
+ * expandView.js — the full-screen button (the same file is on the D&D site and the Sheets
  * site: keep the two copies the same).
  *
  * fullScreenButton(button, area, {onChange}) makes `button` show `area` on the whole screen

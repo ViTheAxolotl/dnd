@@ -30,7 +30,7 @@ import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase
 import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes } from './spellText.js';
-import { fullScreenButton, isFull } from './fullScreen.js';
+import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
@@ -3343,7 +3343,7 @@ function handleFavoriteBtn()
 
 /**
  * Full-screen buttons (icon only) for the battle map, the Sheet tab and the Maps tab, plus
- * the Maps tab's own zoom. The switching itself is in fullScreen.js; this only resizes each
+ * the Maps tab's own zoom. The switching itself is in expandView.js; this only resizes each
  * area's contents for the space it gets.
  */
 function setupFullScreen()

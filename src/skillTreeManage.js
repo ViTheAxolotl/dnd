@@ -26,7 +26,7 @@ import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.co
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
 import { storage, readOnce, watch, writeMany } from '../js/viMethods.js';
 import { richEditor, richToPlain } from '../js/richText.js';
-import { fullScreenButton } from '../js/fullScreen.js';
+import { fullScreenButton } from '../js/expandView.js';
 import * as core from '../js/skillTreeCore.js';
 
 //Paths here are full database paths (campaigns/..., skillTemplates/...): through the dashboard's connection when there is one

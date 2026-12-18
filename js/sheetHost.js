@@ -17,7 +17,7 @@
 import { onValue, get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities, setDoc, DM_LOGIN, DEFAULT_CAMPAIGN, mirrorSheets } from './viMethods.js';
 import { setUpPortrait } from './portrait.js';
-import { fullScreenButton, isFull } from './fullScreen.js';
+import { fullScreenButton, isFull } from './expandView.js';
 
 window.wholeChar = {};
 window.wholeDB = {};
