@@ -5,7 +5,7 @@
  * The built-in rows come from js/raceUses.js, js/classUses.js and js/featUses.js. The player
  * can change any of them (name, category, uses, rest, what left-click and right-click do; "Reset
  * to default" undoes it), hide them, or make their own. Everything is saved on the character:
- *   stats/trackers/custom/<id>   {name, category, uses, rest, left, right, at}  their own trackers
+ *   stats/trackers/custom/<id>   {name, category, uses, rest, display, left, right, at}  their own trackers
  *   stats/trackers/edits/<key>   only the fields changed on a built-in one
  *   stats/trackers/hidden/<key>  true while hidden
  * <key> is "<prefix>-<id>" (race-, class-, feat-, custom-). Uses are saved as before:
@@ -16,10 +16,13 @@
  * Rests: "long" (all back on a long rest), "short" (all back on a short or long rest), "one"
  * (one back on a short rest, all on a long rest), "never" (only by hand).
  * Left-click: the built-in description, the player's own text, or a linked spell/ability's card.
- * Right-click: the built-in action, use a linked spell/ability (Actions tab), roll dice
- * ("1d10 + Level"), or just mark one spent. Right-click always marks one use spent.
+ * Right-click: the built-in action, use a linked spell/ability (Actions tab), roll dice or work
+ * out a formula ("1d10 + Level", "PB × 2"), or just mark one spent. Right-click always marks
+ * one use spent.
+ * Show as: icons (one per use) or numbers ("left / max" with − and +); by default a built-in
+ * one keeps its own and the player's own show numbers above 10 uses.
  */
-import { setDoc, deleteDoc, showPopup, findSpell, showSpellCard, findAbilityIn, sendDiscordMessage } from './viMethods.js';
+import { setDoc, deleteDoc, showPopup, findSpell, showSpellCard, findAbility, sendDiscordMessage } from './viMethods.js';
 import { raceInfo, fullRaceName, makeUseRow, makePoolRow, tickUses } from './raceUses.js';
 import { classInfo, classesIn } from './classUses.js';
 import { featInfo, chooseSpell } from './featUses.js';
@@ -67,11 +70,14 @@ export function evalFormula(text, stats)
     catch(e){return null;}
 }
 
-/** Rolls "1d10 + Level": {total, shown: "1d10 [7] + 5"}, or null if it isn't a roll. */
+/**
+ * Rolls "1d10 + Level", or works out a formula with no dice ("PB × 2"): {total, shown:
+ * "1d10 [7] + 5", dice: true/false}, or null if it doesn't make sense.
+ */
 function rollDice(text, stats)
 {
     let t = substitute(text, stats);
-    if(!/D\d/.test(t) || !/^[\dD+\-*/().\s]+$/.test(t)){return null;}
+    if(!t || !/^[\dD+\-*/().\s]+$/.test(t)){return null;}
     let shown = t;
     let expr = t.replace(/(\d*)D(\d+)/g, (m, count, sides) =>
     {
@@ -82,7 +88,7 @@ function rollDice(text, stats)
     try
     {
         let total = Function(`"use strict"; return (${expr});`)();
-        return Number.isFinite(total) ? {total: Math.floor(total), shown: shown.replace(/\*/g, "×")} : null;
+        return Number.isFinite(total) ? {total: Math.floor(total), shown: shown.replace(/\*/g, "×"), dice: /D\d/.test(t)} : null;
     }
     catch(e){return null;}
 }
@@ -96,7 +102,7 @@ async function showLinked(name, from)
 {
     let found = await findSpell(name).catch(() => null);
     if(found?.spell){return showSpellCard(found.spell, {note: from});}
-    let ability = findAbilityIn(window.wholeActions, name);
+    let ability = await findAbility(name, "", window.wholeActions).catch(() => null); //The site's list, else the Worker (Open5e)
     if(ability){return showPopup({title: ability.key, html: (from ? `<p class="cardFrom">${esc(from)}</p>` : "") + descriptionHtml(ability.ability?.description ?? ""), boxClass: "restPopup"});}
     return showPopup({title: name, message: `${name} isn't in the site's spell or ability lists.`});
 }
@@ -113,10 +119,10 @@ async function useLinked(name)
 async function rollFor(dice, label, stats, who)
 {
     let roll = rollDice(dice, stats);
-    if(!roll){await showPopup({title: label, message: `"${dice}" isn't a dice roll. Fix it in Manage trackers.`}); return false;}
+    if(!roll){await showPopup({title: label, message: `"${dice}" isn't a dice roll or formula. Fix it in Manage trackers.`}); return false;}
     let name = stats?.["name"] || who;
-    sendDiscordMessage(`${name} used ${label}: rolled ${roll.shown} = ${roll.total}.`);
-    showPopup({title: label, html: `<p class="restLine">${esc(roll.shown)}</p><p class="restBig">${roll.total}</p>`, boxClass: "restPopup"});
+    sendDiscordMessage(`${name} used ${label}: ${roll.dice ? "rolled " : ""}${dice} → ${roll.shown} = ${roll.total}.`);
+    showPopup({title: label, html: `<p class="restLine">${esc(dice)}</p><p class="restLine">${esc(roll.shown)}</p><p class="restBig">${roll.total}</p>`, boxClass: "restPopup"});
     return true;
 }
 
@@ -159,7 +165,7 @@ export function trackerList(stats, who = "")
         t.key = `${t.prefix}-${a.id}`;
         t.hidden = !!hidden[t.key];
         t.rest = a.regainOne ? "one" : a.short ? "short" : "long";
-        t.defaults = {name: a.label ?? a.name, category: t.category, count: a.count, rest: t.rest};
+        t.defaults = {name: a.label ?? a.name, category: t.category, count: a.count, rest: t.rest, pool: !!a.pool};
         t.settings = (t.builtIn ? edits[t.key] : custom[a.id]) ?? {};
         let s = t.settings;
         let label = s.name || (a.label ?? a.name);
@@ -171,6 +177,8 @@ export function trackerList(stats, who = "")
         a.short = t.rest == "short";
         a.regainOne = t.rest == "one";
         if(!t.builtIn){a.pool = a.count > 10;} //Lots of uses: a counter instead of icons
+        if(s.display == "icons"){a.pool = false;} //Or what the player chose
+        else if(s.display == "numbers"){a.pool = true;}
 
         let left = s.left?.type ?? (t.builtIn ? "default" : "text");
         if(left == "text")
@@ -405,13 +413,15 @@ async function editTracker(who, t, list)
         + field("Formula", `<input id="trUsesFormula" type="text" placeholder="e.g. Level × 5, WIS + 1, PB × 2" value="${kind == "formula" ? esc(uses) : ""}">`, "trUsesFormulaRow")
         + `<p class="restNote" id="trUsesHelp">You can use PB, Level, a class's level ("Fighter level"), STR DEX CON INT WIS CHA (modifiers, at least 1), + − × ÷ and brackets.</p>`
         + `<p class="restNote" id="trUsesNow"></p>`
+        + field("Show as", `<select id="trDisplay">${option("auto", builtIn ? `Its default (${t.defaults.pool ? "numbers" : "icons"})` : "Automatic (numbers above 10 uses)", s.display ?? "auto")}${option("icons", "Icons (one per use)", s.display)}${option("numbers", "Numbers (left / max with − and +)", s.display)}</select>`)
         + field("Comes back", `<select id="trRest">${Object.entries(RESTS).map(([k, v]) => option(k, v, s.rest ?? t?.rest ?? "long")).join("")}</select>`)
         + field("Left-click (its name)", `<select id="trLeft">${builtIn ? option("default", "Built-in description", left.type) : ""}${option("text", "My own description", left.type)}${option("link", "A spell or ability's description", left.type)}</select>`)
         + `<textarea id="trLeftText" rows="4" placeholder="What it does">${esc(left.text ?? "")}</textarea>`
         + `<input id="trLeftLink" type="text" list="trLinks" placeholder="Spell or ability name" value="${esc(left.link ?? "")}">`
-        + field("Right-click", `<select id="trRight">${builtIn ? option("default", "Built-in action", right.type) : ""}${option("link", "Use a spell or ability", right.type)}${option("dice", "Roll dice", right.type)}${option("mark", "Just mark one use spent", right.type)}</select>`)
+        + field("Right-click", `<select id="trRight">${builtIn ? option("default", "Built-in action", right.type) : ""}${option("link", "Use a spell or ability", right.type)}${option("dice", "Roll dice or work out a formula", right.type)}${option("mark", "Just mark one use spent", right.type)}</select>`)
         + `<input id="trRightLink" type="text" list="trLinks" placeholder="Spell or ability name" value="${esc(right.link ?? "")}">`
-        + `<input id="trRightDice" type="text" placeholder="e.g. 1d10 + Level" value="${esc(right.dice ?? "")}">`
+        + `<input id="trRightDice" type="text" placeholder="e.g. 1d10 + Level, or PB × 2" value="${esc(right.dice ?? "")}">`
+        + `<p class="restNote" id="trRightHelp">Dice like 1d10 or 2d6, and the same words as the uses formula: PB, Level, "Fighter level", STR DEX CON INT WIS CHA, + − × ÷ and brackets.</p>`
         + `<p class="restNote">Right-click always marks one use spent too.</p>`
         + `<datalist id="trLinks">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`
         + `<p class="trackerError" id="trError"></p>`;
@@ -432,6 +442,7 @@ async function editTracker(who, t, list)
             category: get("trCat").value == "__new" ? get("trCatNew").value.trim() : get("trCat").value,
             uses: usesValue,
             rest: get("trRest").value,
+            display: get("trDisplay").value,
             left: leftType == "text" ? {type: "text", text: get("trLeftText").value.trim()} : leftType == "link" ? {type: "link", link: get("trLeftLink").value.trim()} : {type: "default"},
             right: rightType == "link" ? {type: "link", link: get("trRightLink").value.trim()} : rightType == "dice" ? {type: "dice", dice: get("trRightDice").value.trim()} : {type: rightType}
         };
@@ -443,7 +454,7 @@ async function editTracker(who, t, list)
         if(evalFormula(v.uses, stats) == null){return "How many uses doesn't work out to a number.";}
         if(v.left.type == "link" && !v.left.link){return "Type the spell or ability for left-click.";}
         if(v.right.type == "link" && !v.right.link){return "Type the spell or ability for right-click.";}
-        if(v.right.type == "dice" && !rollDice(v.right.dice, stats)){return "The dice don't look right. Try something like 1d10 + Level.";}
+        if(v.right.type == "dice" && !rollDice(v.right.dice, stats)){return "The roll doesn't look right. Try something like 1d10 + Level, or PB × 2.";}
         return "";
     };
 
@@ -462,7 +473,7 @@ async function editTracker(who, t, list)
                 get("trLeftText").hidden = get("trLeft").value != "text";
                 get("trLeftLink").hidden = get("trLeft").value != "link";
                 get("trRightLink").hidden = get("trRight").value != "link";
-                get("trRightDice").hidden = get("trRight").value != "dice";
+                get("trRightDice").hidden = get("trRightHelp").hidden = get("trRight").value != "dice";
             };
             box.addEventListener("input", update);
             box.addEventListener("change", update);
@@ -487,6 +498,8 @@ async function editTracker(who, t, list)
     if(answer == "reset"){deleteDoc(path(who, `trackers/edits/${t.key}`)); await settle(); return;}
 
     let v = read();
+    if(t){moveUses(who, stats, t, v);}
+    if(v.display == "auto"){delete v.display;}
     if(!t || !builtIn)
     {
         let id = t?.a.id ?? `t${Date.now().toString(36)}`;
@@ -500,6 +513,7 @@ async function editTracker(who, t, list)
         if(v.category != d.category){changed.category = v.category;}
         if(evalFormula(v.uses, stats) != d.count || (usesKind(v.uses) != "number")){changed.uses = v.uses;}
         if(v.rest != d.rest){changed.rest = v.rest;}
+        if(v.display){changed.display = v.display;}
         if(v.left.type != "default"){changed.left = v.left;}
         if(v.right.type != "default"){changed.right = v.right;}
         if(Object.keys(changed).length){setDoc(path(who, `trackers/edits/${t.key}`), changed);}
@@ -507,3 +521,28 @@ async function editTracker(who, t, list)
     }
     await settle();
 }
+
+/**
+ * Icons and numbers are saved differently (stats/<key>-<n> per icon, stats/<key>-used for the
+ * count), so when "Show as" changes, the spent uses move over to the new way.
+ */
+function moveUses(who, stats, t, v)
+{
+    let count = evalFormula(v.uses, stats) ?? t.a.count;
+    let toPool = v.display == "numbers" || (v.display == "auto" && (t.builtIn ? t.defaults.pool : count > 10));
+    if(toPool == !!t.a.pool){return;}
+    let icons = Object.keys(stats).filter((k) => k.startsWith(`${t.key}-`) && /^\d+$/.test(k.slice(t.key.length + 1)));
+    let spent = t.a.pool ? num(stats[`${t.key}-used`]) : icons.filter((k) => stats[k] == true).length;
+    spent = Math.min(spent, count);
+    if(toPool)
+    {
+        for(let k of icons){if(stats[k] == true){setDoc(path(who, k), false);}}
+        setDoc(path(who, `${t.key}-used`), spent);
+    }
+    else
+    {
+        setDoc(path(who, `${t.key}-used`), 0);
+        for(let n = 0; n < count; n++){setDoc(path(who, `${t.key}-${n}`), n < spent);}
+    }
+}
+
