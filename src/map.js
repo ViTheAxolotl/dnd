@@ -588,6 +588,7 @@ function addCharacter(character, update)
         currentHp.value = character["currentHp"];
         maxHp.innerHTML = "/ " + character["maxHp"];
         tempHp.value = character["tempHp"];
+        window.showHpText?.(); //"12 / 30" between the - and + buttons (mapControler.js)
     }
 
     if(character.title != "")

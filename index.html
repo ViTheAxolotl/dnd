@@ -117,16 +117,16 @@
                 <td>
                   <div id = "hp">
                     <h6 class="labelS">Current Hp:</h6>
-                    <button class="inOrDe" name="current">+</button>
-                    <input class = "numberInput" type = "number" value = "" min = "0" step="1" id = "current"/>
-                    <button class="inOrDe" name="current">-</button>
+                    <button class="inOrDe" name="current" title="Lose 1 HP">-</button>
+                    <input type="hidden" value="" id="current"/><span class="hpShow" id="currentShow"></span>
+                    <button class="inOrDe" name="current" title="Gain 1 HP">+</button>
                     <button id="restBtn" class="gridButton" type="button" title="Take a short or long rest">Rest</button>
                     <h6 id = "max" class="labelS"></h6>
                     <spam class="blo"></spam>
                     <h6 class="labelS">Temp Hp:</h6> 
-                    <button class="inOrDe" name="temp">+</button>
-                    <input class = "numberInput" type = "number" value = "" min = "0" step="1" id = "temp"/>
-                    <button class="inOrDe" name="temp">-</button>
+                    <button class="inOrDe" name="temp" title="Lose 1 temp HP">-</button>
+                    <input type="hidden" value="" id="temp"/><span class="hpShow" id="tempShow"></span>
+                    <button class="inOrDe" name="temp" title="Gain 1 temp HP">+</button>
                     <spam class="blo"></spam>
                     <h6 id="ac" title="AC:" class="labelS" style="display: block; text-align: left;"></h6>
                     <h6 id="infusionRate" title="Infusion Rate:" class="labelS" style="display: block; text-align: left;"></h6>

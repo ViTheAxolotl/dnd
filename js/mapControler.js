@@ -248,9 +248,8 @@ function init()
     arrows.push(document.getElementById("right"));
     arrows.push(document.getElementById("down"));
     
-    currentHp.onchange = updateHp;
-    tempHp.onchange = tempHpUpdate;
     maxHp.innerHTML = "/ " + window.wholeChar[window.player]["stats"]["maxHp"];
+    showHpText();
     //The list updates as you type (a short pause so fast typing doesn't redraw every key)
     let searchTimer;
     searchBar[0].oninput = () => {searchFromCard = false; clearTimeout(searchTimer); searchTimer = setTimeout(handleSearch, 120);};
@@ -1116,10 +1115,10 @@ function tempHpUpdate()
  */
 function changeValue()
 {
-    let cHp = parseInt(currentHp.value);
+    let cHp = parseInt(currentHp.value) || 0;
     // maxHp is the "/ 24" heading (not an input), so read the number out of its text
     let mHp = parseInt(maxHp.innerHTML.replace("/", ""));
-    let tHp = parseInt(tempHp.value);
+    let tHp = parseInt(tempHp.value) || 0;
     let modifier = this.innerHTML;
 
     switch(this.name) //Checks case on the property of which name was clicked
@@ -1141,6 +1140,7 @@ function changeValue()
                 }
             }
 
+            showHpText();
             updateHp();
             break;
         
@@ -1158,6 +1158,7 @@ function changeValue()
                 }
             }
 
+            showHpText();
             tempHpUpdate();
             break; 
 
@@ -1531,6 +1532,18 @@ function moveChar(xPos, yPos)
         setDoc(`playerChar/Vi/summons/${currentId}/yPos`, y);
     }
 }
+
+/**
+ * Shows the HP as text between the - and + buttons: "12 / 30" and the temp HP. The numbers
+ * live in hidden inputs (#current, #temp) that map.js fills in and the buttons change.
+ */
+function showHpText()
+{
+    let max = parseInt(maxHp.innerHTML.replace("/", ""));
+    document.getElementById("currentShow").textContent = `${currentHp.value || 0} / ${Number.isNaN(max) ? "?" : max}`;
+    document.getElementById("tempShow").textContent = `${tempHp.value || 0}`;
+}
+window.showHpText = showHpText;
 
 /**
  * Saves the current-HP box to the controlled token (and the player's copy / summon list).
