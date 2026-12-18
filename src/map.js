@@ -1494,6 +1494,7 @@ function drawRulers()
 }
 
 div.addEventListener("contextmenu", handleRulerClick);
+div.dataset.rightClick = "ruler"; //Phones: a long-press here is a right-click (viMethods longPressRightClick)
 div.addEventListener("mousemove", handleRulerMove);
 document.addEventListener("keydown", handleRulerKey);
 

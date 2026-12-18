@@ -249,7 +249,7 @@ async function shortRestPopup(who, fromDm)
     //Arcane Recovery: slots with levels adding up to half the Wizard level (rounded up), none 6th+
     let recoveryBudget = wizard ? Math.ceil((wizard.level ?? num(s["lv"], 1)) / 2) : 0;
     let recoverable = Object.keys(used).map(Number).filter((l) => l <= 5);
-    let canRecover = wizard && s["arcaneRecoveryUsed"] != true && recoverable.length > 0;
+    let canRecover = wizard && s["arcaneRecoveryUsed"] != true && s["class-wizard-arcaneRecovery-0"] != true && recoverable.length > 0; //(also the class-feature icon, js/classUses.js)
 
     let conText = `${con >= 0 ? "+" : ""}${con}`;
     let html = `<p class="restLine">HP: <b>${hp.current} / ${hp.max}</b></p>`;
@@ -374,6 +374,7 @@ async function shortRestPopup(who, fromDm)
     {
         for(let [level, n] of recovered){for(let key of used[level].slice(0, n)){setDoc(`playerChar/${who}/stats/${key}`, false);}}
         setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, true);
+        setDoc(`playerChar/${who}/stats/class-wizard-arcaneRecovery-0`, true); //Its icon on the dashboard
         slotNote = `Arcane Recovery: ${recovered.map(([l, n]) => `${n} level ${l}`).join(", ")} slot${recovered.reduce((s, [, n]) => s + n, 0) == 1 ? "" : "s"} back.`;
     }
 
