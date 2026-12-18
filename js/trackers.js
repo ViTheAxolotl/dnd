@@ -211,8 +211,8 @@ export function trackerList(stats, who = "")
     }
     if(window.campaign == "drunk") //The Drunk Campaign: everyone keeps count of their drinks
     {
-        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, never: true, spell: false, iconClass: "drinkIcons", column: "right",
-            desc: "How many drinks your character has finished. Each cup you finish empties.",
+        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, spell: false, iconClass: "drinkIcons", column: "right",
+            desc: "How many drinks your character has finished. Each cup you finish empties, and they all refill on a long rest.",
             tip: "Drinks: how many drinks your character has finished (click a cup to empty or refill it)."}});
     }
     for(let t of out){t.builtIn = true;}
