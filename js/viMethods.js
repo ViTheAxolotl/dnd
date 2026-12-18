@@ -965,9 +965,10 @@ function fitToScreen(doc, backdrop, box)
  *   title, message (plain text), html (trusted markup from the site's own data),
  *   boxClass (extra class for the box, e.g. "popupTall"), buttons: [{label, value, primary}],
  *   stayOpen (true: clicking the dim area or Esc doesn't close it, e.g. the spell editor)
+ *   onOpen(box, close): called once it is shown, to wire up a form inside it
  * Resolves with the pressed button's value (null when closed another way).
  */
-export function showPopup({title = "", message = "", html = "", boxClass = "", input = null, buttons = [{label: "Done", value: true, primary: true}], stayOpen = false} = {})
+export function showPopup({title = "", message = "", html = "", boxClass = "", input = null, buttons = [{label: "Done", value: true, primary: true}], stayOpen = false, onOpen = null} = {})
 {
     let doc = document;
     try{if(window.top.document.body){doc = window.top.document;}}catch(e){}
@@ -1015,6 +1016,7 @@ export function showPopup({title = "", message = "", html = "", boxClass = "", i
         backdrop.appendChild(box);
         doc.body.appendChild(backdrop);
         stopFit = fitToScreen(doc, backdrop, box);
+        onOpen?.(box, close); //Lets a form wire up its own fields and buttons (close(value) resolves the popup)
         doc.addEventListener("keydown", keys, true);
         (field ?? row.querySelector(".popupPrimary"))?.focus({preventScroll: true});
         field?.select();

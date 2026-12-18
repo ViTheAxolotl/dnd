@@ -1,9 +1,9 @@
 /**
- * Class features with limited uses, on the dashboard between the racial abilities and the feats.
- * It works like the racial abilities (js/raceUses.js): click an icon to mark it used, click the
- * name for its description, right-click to use it (opened in the Actions tab when the site has
- * it; a free spell, like a Ranger's Hunter's Mark, opens without using a slot). Big pools (Lay on
- * Hands, Focus Points, Sorcery Points) show as "left / max" with − and + instead of icons.
+ * Class features with limited uses: which ones a character has and how many uses. js/trackers.js
+ * draws them on the dashboard (between the racial abilities and the feats) and resets them on
+ * rests. Right-clicking one opens it in the Actions tab when the site has it; a free spell, like
+ * a Ranger's Hunter's Mark, opens without using a slot. Big pools (Lay on Hands, Focus Points,
+ * Sorcery Points) show as "left / max" with − and + instead of icons.
  *
  * Rests (2024 rules): a long rest brings everything back. A short rest brings back the features
  * marked `short`, and one use of those marked `regainOne` (Rage, Second Wind, Channel Divinity,
@@ -16,8 +16,6 @@
  * Saved as playerChar/<char>/stats/class-<id>-<n> (icons) or class-<id>-used (pools).
  * Base classes from the 2024 Player's Handbook; subclasses are in js/subclassUses.js.
  */
-import { makeUseRow, tickUses, describe } from './raceUses.js';
-import { setDoc } from './viMethods.js';
 import { SUBCLASSES } from './subclassUses.js';
 
 const CLASSES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"];
@@ -189,99 +187,4 @@ export function classInfo(stats)
         if(abilities.some((o) => o != a && o.label == a.label)){a.label = `${a.label} (${a.className})`;}
     }
     return {title: classes.map((c) => c.subclass ? `${c.name} (${c.subclass.name})` : c.name).join(" & "), abilities};
-}
-
-/**
- * What a rest puts back, as [[saved key, value, what it is], ...]. "long": everything. "short":
- * the short-rest features, and one use of the regain-one features (the last one marked).
- */
-export function classUsesReset(stats, type)
-{
-    let out = [];
-    for(let a of classInfo(stats)?.abilities ?? [])
-    {
-        if(a.pool)
-        {
-            let spent = num(stats?.[`class-${a.id}-used`]);
-            if(spent <= 0){continue;}
-            if(type == "long" || a.short){out.push([`class-${a.id}-used`, 0, a.label]);}
-            else if(a.regainOne){out.push([`class-${a.id}-used`, spent - 1, `one of ${a.label}`]);}
-            continue;
-        }
-        let used = Object.keys(stats ?? {}).filter((k) => new RegExp(`^class-${a.id}-\\d+$`).test(k) && stats[k] == true)
-            .sort((x, y) => num(x.split("-").pop()) - num(y.split("-").pop()));
-        if(type == "long" || a.short){used.forEach((k) => out.push([k, false, a.label]));}
-        else if(a.regainOne && used.length){out.push([used.at(-1), false, /Dice\b/.test(a.label) ? `one ${a.label.replace(/Dice\b/, "Die")}` : `one use of ${a.label}`]);}
-    }
-    return out;
-}
-
-/** A pool (Lay on Hands, Focus Points...): "left / max" with − (spend one) and + (get one back). */
-function makePoolRow(a, who)
-{
-    let el = (tag, cls, text) => {let e = document.createElement(tag); if(cls){e.className = cls;} if(text != null){e.textContent = text;} return e;};
-    let key = `playerChar/${who}/stats/class-${a.id}-used`;
-    let saved = () => Math.min(a.count, Math.max(0, num(window.wholeChar?.[who]?.["stats"]?.[`class-${a.id}-used`])));
-    let spent = saved(); //Kept here too, so quick clicks count before the last one is saved
-    let used = () => spent;
-    let item = el("div", "raceUse classPool");
-    item.title = `${a.tip}\nClick the name for the full description. − spends one, + gets one back (right-click also spends one).`;
-    let label = el("div", "raceUseName", a.label);
-    label.onclick = () => describe(a);
-    let row = el("div", "classPoolRow");
-    let minus = el("button", "classPoolStep", "-");
-    let shown = el("span", "classPoolLeft");
-    let plus = el("button", "classPoolStep", "+");
-    minus.type = plus.type = "button";
-    minus.title = "Spend one";
-    plus.title = "Get one back";
-    let save = (n) => {spent = Math.min(a.count, Math.max(0, n)); item.refresh(false); setDoc(key, spent);};
-    minus.onclick = () => save(used() + 1);
-    plus.onclick = () => save(used() - 1);
-    item.oncontextmenu = (e) => {e.preventDefault(); save(used() + 1);};
-    row.append(minus, shown, plus);
-    item.append(label, row);
-    item.refresh = (fromSaved = true) => {if(fromSaved){spent = saved();} shown.textContent = `${a.count - used()} / ${a.count}${a.unit ? ` ${a.unit}` : ""}`;};
-    return item;
-}
-
-/**
- * character() returns whose class features to show (or null to hide). Returns show(), to call
- * whenever the character data changes.
- */
-export function setUpClassUses(character)
-{
-    let area = document.getElementById("classUses");
-    let drawnFor = null;
-    let pools = [];
-
-    return function show()
-    {
-        if(!area){return;}
-        let who = character();
-        let stats = who ? window.wholeChar?.[who]?.["stats"] : null;
-        let info = stats ? classInfo(stats) : null;
-        if(!info){area.hidden = true; drawnFor = null; return;}
-        area.hidden = false;
-
-        let key = `${who}|${info.title}|${info.abilities.map((a) => a.id + a.count).join(",")}`;
-        if(key != drawnFor)
-        {
-            drawnFor = key;
-            let title = document.createElement("h6");
-            title.className = "raceUsesTitle";
-            title.textContent = info.title;
-            let list = document.createElement("div");
-            list.className = "raceUsesList";
-            pools = [];
-            for(let a of info.abilities)
-            {
-                if(a.pool){let row = makePoolRow(a, who); pools.push(row); list.appendChild(row);}
-                else{list.appendChild(makeUseRow(a, who, "class"));}
-            }
-            area.replaceChildren(title, list);
-        }
-        tickUses(area, stats);
-        for(let row of pools){row.refresh();}
-    };
 }

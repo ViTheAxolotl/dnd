@@ -3308,8 +3308,20 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .slotBarSlots input { display: none; }
 .slotBarEmpty { opacity: .45; }
 
-/* ---- Racial abilities under the spell slots (js/raceUses.js) ---- */
-#raceUses, #classUses, #featUses { margin: 10px 0 4px; }
+/* ---- Trackers under the spell slots (js/trackers.js: racial, class, feat and the player's own) ---- */
+#trackers { margin: 10px 0 4px; }
+.trackerSection { margin: 10px 0 4px; }
+.trackerManage { display: block; margin: 12px auto 4px; width: auto; padding: 4px 14px; font-size: .9rem; }
+.trackerCat { margin: 12px 0 4px; font-size: 1rem; color: #e6c77e; }
+.trackerRow { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.trackerName { flex: 1; text-align: left; }
+.trackerBtn { width: auto; min-width: 0; padding: 2px 10px; margin: 0; font-size: .85rem; }
+.trackerHidden .trackerName { opacity: .5; text-decoration: line-through; }
+.trackerField { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 8px 0 0; text-align: left; }
+.trackerField[hidden], .trackerPopup [hidden] { display: none !important; }
+.trackerField > span { font-weight: 600; font-size: .9rem; }
+.trackerPopup input[type=text], .trackerPopup input[type=number], .trackerPopup select, .trackerPopup textarea { width: 100%; box-sizing: border-box; margin: 2px 0 0; }
+.trackerError { color: #ff8a80; font-weight: 600; min-height: 1em; margin: 6px 0 0; }
 .raceUsesTitle { margin: 0 0 6px; font-size: 1.05rem; color: #e6c77e; text-align: center; }
 .raceUsesPick { display: block; text-align: center; margin: 4px 0 8px; font-size: .95rem; }
 .raceUsesPick select { width: auto; margin-left: 6px; }

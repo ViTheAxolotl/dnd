@@ -98,7 +98,7 @@ const RACES = [
 ];
 
 /** What the Race box should say for a race and subrace ("High Elf", "Fire Genasi", "Stone Goliath"). */
-function fullRaceName(race, sub)
+export function fullRaceName(race, sub)
 {
     let subName = race.subs[sub].name;
     return subName.includes(race.name) || race.key == "elf" ? subName : `${subName} ${race.name}`;
@@ -159,6 +159,7 @@ export async function describe(a)
  */
 async function use(a)
 {
+    if(a.onRight){return a.onRight();} //What the player set for it (js/trackers.js)
     if(a.spell === false){return true;} //Nothing to roll or target (a luck point...): just marked spent
     let opened = await window.openToUse?.(a.name, null, true).catch(() => false);
     if(!opened && a.quiet){return true;} //A class feature the Actions tab doesn't have: just marked spent
@@ -194,7 +195,7 @@ export function makeUseRow(a, who, prefix)
     item.title = `${a.tip}\nClick the name for the full description, right-click to use it (marks one use spent).`;
     let label = el("div", "raceUseName", a.label ?? a.name);
     let mustChoose = a.choose && !a.chosen; //A feat's spell that hasn't been picked yet: clicking asks for it
-    label.onclick = () => mustChoose ? a.choose() : describe(a); //Clicking the name shows the description too
+    label.onclick = () => mustChoose ? a.choose() : a.onLeft ? a.onLeft() : describe(a); //Clicking the name shows the description too (or what the player set, js/trackers.js)
     if(a.choose) //✎: pick a different one
     {
         let change = el("button", "raceUseChange", "✎");
@@ -231,68 +232,34 @@ export function tickUses(area, stats)
     for(let box of area.querySelectorAll("input[data-use]")){box.checked = stats[box.dataset.use] == true;}
 }
 
-/** Saved keys of used racial abilities to clear on a rest ("long": all, "short": the short-rest ones). */
-export function raceUsesToClear(stats, type)
-{
-    let info = raceInfo(stats);
-    let shortIds = new Set((info?.race.abilities ?? []).filter((a) => a.short).map((a) => a.id));
-    return Object.keys(stats ?? {}).filter((key) =>
-    {
-        let match = key.match(/^race-(.+)-\d+$/);
-        return match && stats[key] == true && (type == "long" || shortIds.has(match[1]));
-    });
-}
-
 /**
- * character() returns whose abilities to show (or null to hide). Returns show(), to call
- * whenever the character data changes.
+ * A pool (Lay on Hands, Focus Points...): "left / max" with − (spend one) and + (get one back),
+ * saved as stats/<prefix>-<id>-used. statsNow() returns the character's stats. Right-click
+ * spends one (after the player's own right-click action, if it has one).
  */
-export function setUpRaceUses(character)
+export function makePoolRow(a, who, prefix, statsNow)
 {
-    let area = document.getElementById("raceUses");
-    let drawnFor = null;
-
-    return function show()
-    {
-        if(!area){return;}
-        let who = character();
-        let stats = who ? window.wholeChar?.[who]?.["stats"] : null;
-        let info = stats ? raceInfo(stats) : null;
-        if(!info || (info.abilities.length == 0 && !info.needsSub)){area.hidden = true; drawnFor = null; return;}
-        area.hidden = false;
-
-        let key = `${who}|${info.title}|${info.needsSub}|${info.abilities.map((a) => a.id + a.count).join(",")}`;
-        if(key != drawnFor)
-        {
-            drawnFor = key;
-            let el = (tag, cls, text) => {let e = document.createElement(tag); if(cls){e.className = cls;} if(text != null){e.textContent = text;} return e;};
-            let parts = [el("h6", "raceUsesTitle", info.title)];
-
-            if(info.needsSub) //"Elf" with no lineage: pick one
-            {
-                let pick = el("label", "raceUsesPick", `${info.race.subLabel}: `);
-                let select = el("select");
-                select.appendChild(new Option("Choose…", ""));
-                for(let [k, s] of Object.entries(info.race.subs)){select.appendChild(new Option(s.name, k));}
-                select.onchange = () =>
-                {
-                    if(!select.value){return;}
-                    setDoc(`playerChar/${who}/stats/subrace`, select.value);
-                    setDoc(`playerChar/${who}/stats/race`, fullRaceName(info.race, select.value)); //The sheet's Race box says it too
-                };
-                pick.appendChild(select);
-                parts.push(pick);
-            }
-
-            if(info.abilities.length)
-            {
-                let list = el("div", "raceUsesList");
-                for(let a of info.abilities){list.appendChild(makeUseRow(a, who, "race"));}
-                parts.push(list);
-            }
-            area.replaceChildren(...parts);
-        }
-
-        tickUses(area, stats);
-    };
+    let el = (tag, cls, text) => {let e = document.createElement(tag); if(cls){e.className = cls;} if(text != null){e.textContent = text;} return e;};
+    let key = `playerChar/${who}/stats/${prefix}-${a.id}-used`;
+    let saved = () => Math.min(a.count, Math.max(0, parseInt(statsNow()?.[`${prefix}-${a.id}-used`]) || 0));
+    let spent = saved(); //Kept here too, so quick clicks count before the last one is saved
+    let item = el("div", "raceUse classPool");
+    item.title = `${a.tip}\nClick the name for the full description. − spends one, + gets one back (right-click also spends one).`;
+    let label = el("div", "raceUseName", a.label ?? a.name);
+    label.onclick = () => a.onLeft ? a.onLeft() : describe(a);
+    let row = el("div", "classPoolRow");
+    let minus = el("button", "classPoolStep", "-");
+    let shown = el("span", "classPoolLeft");
+    let plus = el("button", "classPoolStep", "+");
+    minus.type = plus.type = "button";
+    minus.title = "Spend one";
+    plus.title = "Get one back";
+    let save = (n) => {spent = Math.min(a.count, Math.max(0, n)); item.refresh(false); setDoc(key, spent);};
+    minus.onclick = () => save(spent + 1);
+    plus.onclick = () => save(spent - 1);
+    item.oncontextmenu = async (e) => {e.preventDefault(); if(a.onRight && !(await a.onRight())){return;} save(spent + 1);};
+    row.append(minus, shown, plus);
+    item.append(label, row);
+    item.refresh = (fromSaved = true) => {if(fromSaved){spent = saved();} shown.textContent = `${a.count - spent} / ${a.count}${a.unit ? ` ${a.unit}` : ""}`;};
+    return item;
 }
