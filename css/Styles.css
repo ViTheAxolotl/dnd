@@ -3349,3 +3349,6 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .classPoolLeft { min-width: 4.5em; text-align: center; font-size: .9rem; }
 .trackerPopup details { margin-top: 4px; }
 .trackerPopup .tagHelp { padding-left: 22px; max-height: 220px; overflow: auto; text-align: left; }
+
+/* Trackers: the same width each (long names grow), so the icons are evenly spaced */
+@media (min-width: 600px) { .raceUsesList .raceUse { min-width: 9.5em; } }
