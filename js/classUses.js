@@ -14,10 +14,11 @@
  * a level uses the character's total level for now.
  *
  * Saved as playerChar/<char>/stats/class-<id>-<n> (icons) or class-<id>-used (pools).
- * Base classes from the 2024 Player's Handbook; subclass features aren't tracked yet.
+ * Base classes from the 2024 Player's Handbook; subclasses are in js/subclassUses.js.
  */
 import { makeUseRow, tickUses, describe } from './raceUses.js';
 import { setDoc } from './viMethods.js';
+import { SUBCLASSES } from './subclassUses.js';
 
 const CLASSES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"];
 const num = (value, fallback = 0) => {let n = parseInt(String(value ?? "").replace("+", "")); return Number.isFinite(n) ? n : fallback;};
@@ -132,7 +133,11 @@ const FEATURES = {
     ]
 };
 
-/** The classes named in the Class box, in order, with their levels: [{name, level}]. */
+/**
+ * The classes named in the Class box, in order: [{name, level, subclass}]. Each class's subclass
+ * is looked for in the text around its name, up to the next class ("Paladin (Vengeance) 6 /
+ * Warlock (Fiend) 2", "Battle Master Fighter 5").
+ */
 export function classesIn(stats)
 {
     let text = String(stats?.["class"] ?? "");
@@ -141,35 +146,49 @@ export function classesIn(stats)
     for(let name of CLASSES)
     {
         let match = text.match(new RegExp(`\\b${name}(?![a-z])(?:[^\\d/,&+]*?(\\d+))?`, "i"));
-        if(match){found.push({name, level: match[1] ? num(match[1]) : null, at: match.index});}
+        if(match){found.push({name, level: match[1] ? num(match[1]) : null, at: match.index, end: match.index + match[0].length});}
     }
     found.sort((a, b) => a.at - b.at);
-    for(let c of found){c.level ??= total;} //No level by it: the character's level (for now)
+    found.forEach((c, i) =>
+    {
+        c.level ??= total; //No level by it: the character's level (for now)
+        let around = text.slice(found[i - 1]?.end ?? 0, found[i + 1]?.at ?? text.length);
+        c.subclass = (SUBCLASSES[c.name] ?? []).find((sub) => sub.match.test(around)) ?? null;
+        delete c.at; delete c.end;
+    });
     return found;
 }
 
+/** One feature as a row's ability: its saved id, label, uses at this level and how it rests. */
+function ability(f, c, stats, sub)
+{
+    let source = sub ? `${sub.name} (${c.name})` : c.name;
+    let a = {...f, id: `${c.name.toLowerCase()}${sub ? `-${sub.id.toLowerCase()}` : ""}-${f.id}`, label: f.name, className: c.name, source,
+        count: Math.max(0, f.uses(c.level, stats ?? {})), short: typeof f.short == "function" ? f.short(c.level) : !!f.short, quiet: true};
+    a.tip = `${a.tip}\n(${source})`;
+    if(f.spell){Object.assign(a, {name: f.spell, spell: true, from: `From ${source}: ${f.tip.replace(/^[^:]*:\s*/, "")}`});}
+    else{delete a.spell; a.desc = `${source}\n\n${a.desc}`;}
+    return a;
+}
+
 /**
- * {title: "Fighter & Paladin", abilities: [...]} with the features unlocked at each class's
- * level, or null when there are none.
+ * {title: "Fighter (Battle Master) & Paladin", abilities: [...]} with the class and subclass
+ * features unlocked at each class's level, or null when there are none.
  */
 export function classInfo(stats)
 {
     let classes = classesIn(stats);
-    let abilities = classes.flatMap((c) => (FEATURES[c.name] ?? [])
-        .filter((f) => c.level >= (f.level ?? 1))
-        .map((f) =>
-        {
-            let id = `${c.name.toLowerCase()}-${f.id}`;
-            let shared = classes.some((o) => o != c && (FEATURES[o.name] ?? []).some((g) => g.name == f.name && c.level >= (f.level ?? 1) && o.level >= (g.level ?? 1)));
-            let a = {...f, id, label: shared ? `${f.name} (${c.name})` : f.name, className: c.name,
-                count: Math.max(0, f.uses(c.level, stats ?? {})), short: typeof f.short == "function" ? f.short(c.level) : !!f.short, quiet: true};
-            if(f.spell){Object.assign(a, {name: f.spell, spell: true, from: `From ${c.name}: ${f.tip.replace(/^[^:]*:\s*/, "")}`});}
-            else{delete a.spell;}
-            return a;
-        })
-        .filter((a) => a.count > 0));
+    let unlocked = (c) => (f) => c.level >= (f.level ?? 1);
+    let abilities = classes.flatMap((c) => [
+        ...(FEATURES[c.name] ?? []).filter(unlocked(c)).map((f) => ability(f, c, stats)),
+        ...(c.subclass?.features ?? []).filter(unlocked(c)).map((f) => ability(f, c, stats, c.subclass))
+    ]).filter((a) => a.count > 0);
     if(!abilities.length){return null;}
-    return {title: classes.map((c) => c.name).join(" & "), abilities};
+    for(let a of abilities) //Two with the same name (Channel Divinity from two classes): say whose
+    {
+        if(abilities.some((o) => o != a && o.label == a.label)){a.label = `${a.label} (${a.className})`;}
+    }
+    return {title: classes.map((c) => c.subclass ? `${c.name} (${c.subclass.name})` : c.name).join(" & "), abilities};
 }
 
 /**
@@ -183,13 +202,16 @@ export function classUsesReset(stats, type)
     {
         if(a.pool)
         {
-            if((type == "long" || a.short) && num(stats?.[`class-${a.id}-used`]) > 0){out.push([`class-${a.id}-used`, 0, a.label]);}
+            let spent = num(stats?.[`class-${a.id}-used`]);
+            if(spent <= 0){continue;}
+            if(type == "long" || a.short){out.push([`class-${a.id}-used`, 0, a.label]);}
+            else if(a.regainOne){out.push([`class-${a.id}-used`, spent - 1, `one of ${a.label}`]);}
             continue;
         }
         let used = Object.keys(stats ?? {}).filter((k) => new RegExp(`^class-${a.id}-\\d+$`).test(k) && stats[k] == true)
             .sort((x, y) => num(x.split("-").pop()) - num(y.split("-").pop()));
         if(type == "long" || a.short){used.forEach((k) => out.push([k, false, a.label]));}
-        else if(a.regainOne && used.length){out.push([used.at(-1), false, `one use of ${a.label}`]);}
+        else if(a.regainOne && used.length){out.push([used.at(-1), false, /Dice\b/.test(a.label) ? `one ${a.label.replace(/Dice\b/, "Die")}` : `one use of ${a.label}`]);}
     }
     return out;
 }
