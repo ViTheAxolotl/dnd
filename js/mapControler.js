@@ -3079,7 +3079,7 @@ async function openToUse(name, kind = null, free = false)
     let plain = lower.replace(/\s*\(.*?\)/g, "").replace(/[+-]\s*\d+/g, "").replace(/\s+/g, " ").trim(); //"Longsword +1 (versatile)" → "longsword"
     let group = null, key = null, isSpell = false;
 
-    let spell = kind == "weapon" ? null : await findSpell(plain || lower, window.wholeSpells).catch(() => null);
+    let spell = kind == "weapon" || kind == "ability" ? null : await findSpell(plain || lower, window.wholeSpells).catch(() => null);
     if(spell){group = String(spell.level); key = spell.key; isSpell = true;}
     else
     {

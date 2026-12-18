@@ -17,12 +17,13 @@
  * (one back on a short rest, all on a long rest), "never" (only by hand).
  * Left-click: the built-in description, the player's own text, or a linked spell/ability's card.
  * Right-click: the built-in action, use a linked spell/ability (Actions tab), roll dice or work
- * out a formula ("1d10 + Level", "PB × 2"), or just mark one spent. Right-click always marks
+ * out a formula ("1d10 + Level", "PB × 2"), run roll codes like an ability ({@save 2d6 + PB},
+ * {DC 8 + PB + WIS}, {@sDice Level d6}: see prepCodes), or just mark one spent. Right-click always marks
  * one use spent.
  * Show as: icons (one per use) or numbers ("left / max" with − and +); by default a built-in
  * one keeps its own and the player's own show numbers above 10 uses.
  */
-import { setDoc, deleteDoc, showPopup, findSpell, showSpellCard, findAbility, sendDiscordMessage } from './viMethods.js';
+import { setDoc, deleteDoc, showPopup, findSpell, showSpellCard, findAbility, sendDiscordMessage, rollTagHelp } from './viMethods.js';
 import { raceInfo, fullRaceName, makeUseRow, makePoolRow, tickUses } from './raceUses.js';
 import { classInfo, classesIn } from './classUses.js';
 import { featInfo, chooseSpell } from './featUses.js';
@@ -33,7 +34,7 @@ const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").
 const CLASSES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"];
 const ABILITIES = [["STR", "Strength"], ["DEX", "Dexterity"], ["CON", "Constitution"], ["INT", "Intelligence"], ["WIS", "Wisdom"], ["CHA", "Charisma"]];
 const RESTS = {long: "Long rest", short: "Short or long rest", one: "One back on a short rest, all on a long rest", never: "Never (only by hand)"};
-const RIGHT = {link: "uses", dice: "rolls", mark: "marks a use"};
+const RIGHT = {link: "uses", dice: "rolls", codes: "uses its roll codes", mark: "marks a use"};
 const path = (who, rest) => `playerChar/${who}/stats/${rest}`;
 
 /* ------------------------------------------------------------------------------------ *
@@ -57,17 +58,24 @@ function substitute(text, stats)
     return t.replace(/([\d)])\s*X\s*(?=[\d(])/g, "$1*").trim(); //"5 x 2"
 }
 
-/** How many uses a formula gives for this character (a whole number, 0 or more), or null if it doesn't make sense. */
-export function evalFormula(text, stats)
+/** A formula worked out for this character (a whole number, can be below 0), or null if it doesn't make sense. */
+function calcNum(text, stats)
 {
     let t = substitute(text, stats);
     if(!t || !/^[\d+\-*/().\s]+$/.test(t)){return null;}
     try
     {
         let value = Function(`"use strict"; return (${t});`)();
-        return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null;
+        return Number.isFinite(value) ? Math.floor(value) : null;
     }
     catch(e){return null;}
+}
+
+/** How many uses a formula gives for this character (a whole number, 0 or more), or null if it doesn't make sense. */
+export function evalFormula(text, stats)
+{
+    let n = calcNum(text, stats);
+    return n == null ? null : Math.max(0, n);
 }
 
 /**
@@ -93,6 +101,40 @@ function rollDice(text, stats)
     catch(e){return null;}
 }
 
+/**
+ * Roll codes ({@damage}, {@save}, {@sDice}, {DC}, {toHit}, {@temp}...) with the tracker words
+ * worked out inside each code, so the site's rules can roll them: "{@sDice Level d6}" →
+ * "{@sDice 8d6}", "{@save 2d6 + PB}" → "{@save 2d6+3}", "{DC 8 + PB + WIS}" → "{DC14}",
+ * "{PB + DEX toHit}" → "{+6toHit}". $Strength$ and the like are put in from the sheet too.
+ * Text outside the codes, and codes that don't roll ({@Rage}, {@skill ...}), stay as written.
+ */
+export function prepCodes(text, stats)
+{
+    let stat = (t) => String(t).replace(/\$(\w+)\$/g, (m, name) => stats?.[name] != null && String(stats[name]).trim() !== "" ? `(${num(stats[name])})` : m);
+    let dice = (expr) => //"Level d6 + PB" → "8d6+3"; a code it can't work out stays as written
+    {
+        let t = stat(expr);
+        if(t.includes("$")){return expr.trim();}
+        let parts = substitute(t, stats).match(/^(.*?)D\s*(\d+)(.*)$/);
+        if(!parts){let n = calcNum(t, stats); return n == null ? expr.trim() : String(n);}
+        if(/D\s*\d/.test(parts[3])){return expr.trim();} //Two kinds of dice in one code: as written
+        let count = parts[1].trim() ? calcNum(parts[1], stats) : 1;
+        let mod = parts[3].trim() ? calcNum(`0 ${/^\s*[+\-*/]/.test(parts[3]) ? "" : "+"}${parts[3]}`, stats) : 0;
+        if(count == null || mod == null){return expr.trim();}
+        return `${Math.max(1, count)}d${parts[2]}${mod ? (mod > 0 ? `+${mod}` : mod) : ""}`;
+    };
+    return String(text ?? "").replace(/\{([^{}]*)\}/g, (whole, inner) =>
+    {
+        let m = inner.match(/^\s*(@damage|@save|@sDice|@temp)\s+([^|]+)$/i);
+        if(m){return `{${m[1]} ${dice(m[2])}}`;}
+        m = inner.match(/^\s*DC\s*(.+)$/i);
+        if(m){let n = calcNum(stat(m[1]), stats); return n == null ? whole : `{DC${n}}`;}
+        m = inner.match(/^\s*@?(.+?)\s*toHit\s*$/i);
+        if(m){let n = calcNum(stat(m[1]), stats); return n == null ? whole : `{${n < 0 ? "" : "+"}${n}toHit}`;}
+        return whole;
+    });
+}
+
 /* ------------------------------------------------------------------------------------ *
  *  What left-click and right-click do                                                   *
  * ------------------------------------------------------------------------------------ */
@@ -112,6 +154,23 @@ async function useLinked(name)
 {
     let opened = await window.openToUse?.(name, null, true).catch(() => false);
     if(!opened){showPopup({title: name, message: `${name} isn't in the site's spell or ability lists, so one use is just marked spent.`});}
+    return true;
+}
+
+/**
+ * Runs a tracker's roll codes like an ability: they go in the Actions tab's Misc list under
+ * the tracker's name and its card opens, ready for Select Targets (attack rolls, saves,
+ * extra dice, healing... all the site's rules).
+ */
+async function useCodes(codes, label, stats)
+{
+    let all = (window.wholeActions ??= {});
+    let misc = (all["Misc"] ??= {});
+    let taken = (n) => Object.values(all).some((list) => list?.[n] && !list[n].tracker);
+    let name = taken(label) ? `${label} (tracker)` : label;
+    misc[name] = {name, description: prepCodes(codes, stats), tracker: true};
+    let opened = await window.openToUse?.(name, "ability", true).catch(() => false);
+    if(!opened){showPopup({title: label, message: "The Actions tab couldn't be opened, so one use is just marked spent."});}
     return true;
 }
 
@@ -192,11 +251,12 @@ export function trackerList(stats, who = "")
         let right = s.right?.type ?? (t.builtIn ? "default" : "mark");
         if(right == "link" && s.right?.link){a.onRight = () => useLinked(s.right.link);}
         else if(right == "dice" && s.right?.dice){a.onRight = () => rollFor(s.right.dice, label, stats, who);}
+        else if(right == "codes" && s.right?.codes){a.onRight = () => useCodes(s.right.codes, label, stats);}
         else if(right == "mark"){a.onRight = async () => true;}
 
         if(!t.builtIn || s.name || s.rest || s.uses)
         {
-            let does = right == "dice" ? `rolls ${s.right?.dice}` : right == "link" ? `uses ${s.right?.link}` : right == "mark" ? "marks a use" : "uses it";
+            let does = right == "dice" ? `rolls ${s.right?.dice}` : right == "codes" ? "uses its roll codes" : right == "link" ? `uses ${s.right?.link}` : right == "mark" ? "marks a use" : "uses it";
             a.tip = `${label}: ${a.count} use${a.count == 1 ? "" : "s"}, back: ${RESTS[t.rest].toLowerCase()}. Right-click ${does}.`;
         }
         a.tip ??= label;
@@ -418,10 +478,13 @@ async function editTracker(who, t, list)
         + field("Left-click (its name)", `<select id="trLeft">${builtIn ? option("default", "Built-in description", left.type) : ""}${option("text", "My own description", left.type)}${option("link", "A spell or ability's description", left.type)}</select>`)
         + `<textarea id="trLeftText" rows="4" placeholder="What it does">${esc(left.text ?? "")}</textarea>`
         + `<input id="trLeftLink" type="text" list="trLinks" placeholder="Spell or ability name" value="${esc(left.link ?? "")}">`
-        + field("Right-click", `<select id="trRight">${builtIn ? option("default", "Built-in action", right.type) : ""}${option("link", "Use a spell or ability", right.type)}${option("dice", "Roll dice or work out a formula", right.type)}${option("mark", "Just mark one use spent", right.type)}</select>`)
+        + field("Right-click", `<select id="trRight">${builtIn ? option("default", "Built-in action", right.type) : ""}${option("link", "Use a spell or ability", right.type)}${option("dice", "Roll dice or work out a formula", right.type)}${option("codes", "Use roll codes, like an ability (several rolls, saves...)", right.type)}${option("mark", "Just mark one use spent", right.type)}</select>`)
         + `<input id="trRightLink" type="text" list="trLinks" placeholder="Spell or ability name" value="${esc(right.link ?? "")}">`
         + `<input id="trRightDice" type="text" placeholder="e.g. 1d10 + Level, or PB × 2" value="${esc(right.dice ?? "")}">`
         + `<p class="restNote" id="trRightHelp">Dice like 1d10 or 2d6, and the same words as the uses formula: PB, Level, "Fighter level", STR DEX CON INT WIS CHA, + − × ÷ and brackets.</p>`
+        + `<textarea id="trRightCodes" rows="4" placeholder="e.g. Make a {@save 2d6 + PB} Dexterity saving throw, half on a success. {DC 8 + PB + CHA} {@sDice Level d4}">${esc(right.codes ?? "")}</textarea>`
+        + `<div class="restNote" id="trCodesHelp">Write it like an ability's description. The roll codes work the same, and inside a code you can also use PB, Level, "Fighter level" and STR DEX CON INT WIS CHA (e.g. {@damage 1d8 + STR}, {DC 8 + PB + WIS}, {@sDice Level d6}). Right-click opens it in the Actions tab, ready for Select Targets.`
+        + `<details><summary>All the roll codes</summary><ul class="tagHelp">${rollTagHelp()}</ul></details></div>`
         + `<p class="restNote">Right-click always marks one use spent too.</p>`
         + `<datalist id="trLinks">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`
         + `<p class="trackerError" id="trError"></p>`;
@@ -444,7 +507,7 @@ async function editTracker(who, t, list)
             rest: get("trRest").value,
             display: get("trDisplay").value,
             left: leftType == "text" ? {type: "text", text: get("trLeftText").value.trim()} : leftType == "link" ? {type: "link", link: get("trLeftLink").value.trim()} : {type: "default"},
-            right: rightType == "link" ? {type: "link", link: get("trRightLink").value.trim()} : rightType == "dice" ? {type: "dice", dice: get("trRightDice").value.trim()} : {type: rightType}
+            right: rightType == "link" ? {type: "link", link: get("trRightLink").value.trim()} : rightType == "dice" ? {type: "dice", dice: get("trRightDice").value.trim()} : rightType == "codes" ? {type: "codes", codes: get("trRightCodes").value.trim()} : {type: rightType}
         };
     };
     let problem = (v) =>
@@ -455,6 +518,7 @@ async function editTracker(who, t, list)
         if(v.left.type == "link" && !v.left.link){return "Type the spell or ability for left-click.";}
         if(v.right.type == "link" && !v.right.link){return "Type the spell or ability for right-click.";}
         if(v.right.type == "dice" && !rollDice(v.right.dice, stats)){return "The roll doesn't look right. Try something like 1d10 + Level, or PB × 2.";}
+        if(v.right.type == "codes" && !/\{[^{}]+\}/.test(v.right.codes)){return "Add at least one roll code, like {@damage 1d8 + STR} or {@save 2d6}.";}
         return "";
     };
 
@@ -474,6 +538,7 @@ async function editTracker(who, t, list)
                 get("trLeftLink").hidden = get("trLeft").value != "link";
                 get("trRightLink").hidden = get("trRight").value != "link";
                 get("trRightDice").hidden = get("trRightHelp").hidden = get("trRight").value != "dice";
+                get("trRightCodes").hidden = get("trCodesHelp").hidden = get("trRight").value != "codes";
             };
             box.addEventListener("input", update);
             box.addEventListener("change", update);
