@@ -3100,6 +3100,11 @@ async function openToUse(name, kind = null, free = false)
             let best = names(window.wholeActions?.["Weapons"]).filter((k) => words.includes(` ${k.toLowerCase()} `)).sort((a, b) => b.length - a.length)[0];
             if(best){group = "Weapons"; key = best;}
         }
+        if(!key && kind == "weapon") //A spell written in the attacks box (Healing Word...): its spell card
+        {
+            let found = await findSpell(plain || lower, window.wholeSpells).catch(() => null);
+            if(found){group = String(found.level); key = found.key; isSpell = true;}
+        }
     }
     if(!key){return false;}
 
