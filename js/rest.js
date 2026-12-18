@@ -158,14 +158,27 @@ export function setUpRest(button)
         if(window.player == DM_LOGIN){return dmRest();}
         let who = window.player;
         if(!window.wholeChar?.[who]?.["stats"]){return showPopup({title: "Rest", message: "Your character doesn't have a sheet yet."});}
-
-        open = true;
-        let choice = await showPopup({title: `Rest: ${nameOf(who)}`, message: "Which kind of rest?",
-            buttons: [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}, {label: "Cancel", value: null}]});
-        open = false;
-        if(choice == "short"){shortRest(who);}
-        else if(choice == "long"){confirmLongRest(who);}
+        restOne(who);
     };
+}
+
+/** Short or long rest for one character (a player's own, or the sheet the DM is on). */
+async function restOne(who)
+{
+    open = true;
+    let choice = await showPopup({title: `Rest: ${nameOf(who)}`, message: "Which kind of rest?",
+        buttons: [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}, {label: "Cancel", value: null}]});
+    open = false;
+    if(choice == "short"){shortRest(who);}
+    else if(choice == "long"){confirmLongRest(who);}
+}
+
+/** The sheet the DM is on: the token they control if it has a sheet (a test character...), else their own. */
+function dmSheet()
+{
+    let token = window.wholeChar?.[DM_LOGIN]?.["currentToken"];
+    let who = token && window.wholeChar?.[token]?.["stats"] ? token : DM_LOGIN;
+    return window.wholeChar?.[who]?.["stats"] ? who : null;
 }
 
 /**
@@ -405,7 +418,12 @@ function clearDeathSaves(who)
 async function dmRest()
 {
     let players = [...new Set(Object.values(campaignPlayers ?? {}))].filter((c) => c && c != DM_LOGIN && window.wholeChar?.[c]);
-    if(players.length == 0){return showPopup({title: "Rest", message: "No players in this campaign yet."});}
+    let mine = dmSheet();
+    if(players.length == 0)
+    {
+        if(mine){return restOne(mine);}
+        return showPopup({title: "Rest", message: "No players in this campaign yet."});
+    }
 
     open = true;
     try
@@ -415,13 +433,16 @@ async function dmRest()
             + `</div><p class="restNote">Long Rest is done for them now. Short Rest asks each of them how many hit dice to spend, on their dashboard.</p>`;
 
         let doc = popupDoc();
-        let waiting = showPopup({title: "Rest the party", html, boxClass: "restPopup",
-            buttons: [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}, {label: "Cancel", value: null}]});
+        let buttons = [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}];
+        if(mine){buttons.push({label: `Rest ${nameOf(mine)} (your sheet)`, value: "mine"});}
+        buttons.push({label: "Cancel", value: null});
+        let waiting = showPopup({title: "Rest the party", html, boxClass: "restPopup", buttons});
         let box = [...doc.querySelectorAll(".restPopup")].pop();
         let picked = new Set(players);
         for(let tick of box.querySelectorAll(".restCheck input")){tick.onchange = () => {tick.checked ? picked.add(tick.value) : picked.delete(tick.value);};}
 
         let choice = await waiting;
+        if(choice == "mine"){setTimeout(() => restOne(mine)); return;} //After this popup has closed
         let who = players.filter((c) => picked.has(c));
         if(!choice || who.length == 0){return;}
         let names = who.map(nameOf).join(", ");
