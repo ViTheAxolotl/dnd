@@ -28,6 +28,7 @@ import { raceInfo, fullRaceName, makeUseRow, makePoolRow, tickUses } from './rac
 import { classInfo, classesIn } from './classUses.js';
 import { featInfo, chooseSpell } from './featUses.js';
 import { descriptionHtml } from './spellText.js';
+import { clickCup, showCooldown } from './drinks.js';
 
 const num = (value, fallback = 0) => {let n = parseInt(String(value ?? "").replace("+", "")); return Number.isFinite(n) ? n : fallback;};
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -211,8 +212,8 @@ export function trackerList(stats, who = "")
     }
     if(window.campaign == "drunk") //The Drunk Campaign: everyone keeps count of their drinks
     {
-        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, spell: false, iconClass: "drinkIcons", column: "right",
-            desc: "How many drinks your character has finished. Each cup you finish empties, and they all refill on a long rest.",
+        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, spell: false, iconClass: "drinkIcons", column: "right", onBox: (box, id) => clickCup(box, id, who),
+            desc: "Click a full cup to drink it, then wait 10 minutes for the next. Each drink adds +1 to all your rolls (up to +10), to hit and damage too. While you have any drinks in you, every 5 actions you roll a drunk check: a Constitution save without the drinks, DC 10 + your drinks. Fail it and you throw up every drink and are unconscious for 1 minute. The cups refill on a long rest.",
             tip: "Drinks: how many drinks your character has finished (click a cup to empty or refill it)."}});
     }
     for(let t of out){t.builtIn = true;}
@@ -396,7 +397,7 @@ export function setUpTrackers(character)
             if(side){side.replaceChildren(...sideParts); side.hidden = !sideParts.length;}
         }
         tickUses(area, stats);
-        if(side){tickUses(side, stats);}
+        if(side){tickUses(side, stats); if(side.querySelector(".drinkIcons")){showCooldown(side, who);}}
         for(let row of pools){row.refresh();}
     };
 }

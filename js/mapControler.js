@@ -35,6 +35,7 @@ import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
+import { drinkBonus, actionDone, canAct } from './drinks.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -392,6 +393,8 @@ function basicRoll(amount, dice)
  */
 function diceRoller(amount, dice, modifier, ifName)
 {
+    let drunk = String(dice) == "100" ? 0 : drinkBonus(); //The Drunk Campaign: +1 per drink (js/drinks.js), not on d100s
+    if(drunk){modifier = (parseInt(modifier) || 0) + drunk;}
     let rolls = basicRoll(amount, dice); //rolls each die
     let sum = 0;
     let inspo = false;
@@ -433,6 +436,7 @@ function diceRoller(amount, dice, modifier, ifName)
 
     else{message += `)${viewMod}=* **${finalResult}** `;}
 
+    if(drunk){message += `(+${drunk} from drinks) `;}
     if(ifName == "finalResult"){message = `${finalResult}`;}
 
     return message;
@@ -3853,9 +3857,11 @@ function useAbility()
 
     else
     {
+        if(!canAct()){return;} //Unconscious from drinking (the Drunk Campaign)
         this.onclick = displaySelect;
         setDoc(`playerChar/${window.player}/mode`, "waiting");
         handleUseAction(targets);
+        actionDone(); //The Drunk Campaign: every 5th action is a drunk check
         emptyCards();
         document.getElementById("hideCover").click();
         emptyCards();

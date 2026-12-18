@@ -3364,3 +3364,10 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 #sideTrackers .drinkIcons .spell-slot-label { width: 52px; height: 52px; }
 #sideTrackers .raceUseName { font-size: 1rem; margin-bottom: 8px; }
 #sideTrackers .raceUsesTitle { font-size: 1.2rem; }
+
+/* The drinks' 10-minute wait: the full cups are dimmed with the time left over them */
+#sideTrackers .drinkIcons .spell-slot-label { position: relative; }
+.drinkIcons .drinkCooling { cursor: not-allowed; display: inline-flex; align-items: center; justify-content: center; color: #fff; font: 600 .8rem/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.drinkIcons .drinkCooling::before { content: ""; position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); z-index: -1; }
+.drinkIcons .drinkCooling { isolation: isolate; }
+.drinkNote { margin: 6px 0 0; font-size: .85rem; text-align: center; color: #e6c77e; }

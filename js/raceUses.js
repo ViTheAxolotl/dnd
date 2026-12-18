@@ -216,7 +216,7 @@ export function makeUseRow(a, who, prefix)
         box.id = `bar-${id}`;
         box.className = "spell-check-hidden";
         box.dataset.use = id;
-        box.onchange = () => setDoc(`playerChar/${who}/stats/${id}`, box.checked);
+        box.onchange = () => a.onBox ? a.onBox(box, id) : setDoc(`playerChar/${who}/stats/${id}`, box.checked); //onBox: its own rules (the Drunk Campaign's cups, js/drinks.js)
         let icon = el("label", "spell-slot-label");
         icon.setAttribute("for", box.id);
         icon.title = `${a.label ?? a.name}${a.count > 1 ? ` (use ${n + 1})` : ""}: click to mark it used or unused`;
