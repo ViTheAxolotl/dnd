@@ -211,7 +211,7 @@ export function trackerList(stats, who = "")
     }
     if(window.campaign == "drunk") //The Drunk Campaign: everyone keeps count of their drinks
     {
-        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, never: true, spell: false, iconClass: "drinkIcons",
+        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, never: true, spell: false, iconClass: "drinkIcons", column: "right",
             desc: "How many drinks your character has finished. Each cup you finish empties.",
             tip: "Drinks: how many drinks your character has finished (click a cup to empty or refill it)."}});
     }
@@ -335,7 +335,8 @@ export function setUpTrackers(character)
         if(!area){return;}
         let who = character();
         let stats = who ? window.wholeChar?.[who]?.["stats"] : null;
-        if(!stats){area.hidden = true; drawnFor = null; return;}
+        let side = document.getElementById("sideTrackers"); //The right column (under HP): sections whose trackers all go there (the drinks)
+        if(!stats){area.hidden = true; if(side){side.hidden = true;} drawnFor = null; return;}
         area.hidden = false;
 
         let list = trackerList(stats, who).filter((t) => !t.hidden);
@@ -350,7 +351,7 @@ export function setUpTrackers(character)
             if(needsSub){groups.set(needsSub, []);} //"Elf" with no lineage: its section asks which
             for(let t of list){if(!groups.has(t.category)){groups.set(t.category, []);} groups.get(t.category).push(t);}
 
-            let parts = [];
+            let parts = [], sideParts = [];
             for(let [category, entries] of groups)
             {
                 let section = el("div", "trackerSection");
@@ -384,15 +385,18 @@ export function setUpTrackers(character)
                     }
                     section.appendChild(rows);
                 }
-                parts.push(section);
+                if(side && entries.length && entries.every((t) => t.a.column == "right")){sideParts.push(section);}
+                else{parts.push(section);}
             }
             let manageButton = el("button", "gridButton trackerManage", "Manage trackers");
             manageButton.type = "button";
             manageButton.onclick = () => manage(who);
             parts.push(manageButton);
             area.replaceChildren(...parts);
+            if(side){side.replaceChildren(...sideParts); side.hidden = !sideParts.length;}
         }
         tickUses(area, stats);
+        if(side){tickUses(side, stats);}
         for(let row of pools){row.refresh();}
     };
 }
