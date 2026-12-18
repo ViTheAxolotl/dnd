@@ -3309,7 +3309,7 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .slotBarEmpty { opacity: .45; }
 
 /* ---- Racial abilities under the spell slots (js/raceUses.js) ---- */
-#raceUses, #featUses { margin: 10px 0 4px; }
+#raceUses, #classUses, #featUses { margin: 10px 0 4px; }
 .raceUsesTitle { margin: 0 0 6px; font-size: 1.05rem; color: #e6c77e; text-align: center; }
 .raceUsesPick { display: block; text-align: center; margin: 4px 0 8px; font-size: .95rem; }
 .raceUsesPick select { width: auto; margin-left: 6px; }
@@ -3327,3 +3327,9 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .popupSpell .cardFrom { text-align: center; text-indent: 0; color: #6b4a1f; margin: -4px 0 8px; }
 /* Just after a long-press (viMethods longPressRightClick): no text selection while the finger is still down */
 .longPressing, .longPressing * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
+/* Class feature pools (js/classUses.js): "left / max" with − and + */
+.classPoolRow { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; }
+/* Not .inOrDe: mapControler hands every .inOrDe button its own click (the HP steppers) */
+.classPoolStep { min-width: 0; width: 26px; height: 26px; padding: 0; margin: 0; line-height: 1; background: linear-gradient(180deg, #4a423b, var(--stone)); color: var(--parchment); touch-action: manipulation; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-weight: 600; }
+.classPoolStep:hover { background: linear-gradient(180deg, #574e46, #433b35); }
+.classPoolLeft { min-width: 4.5em; text-align: center; font-size: .9rem; }

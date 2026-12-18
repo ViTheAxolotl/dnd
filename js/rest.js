@@ -16,6 +16,7 @@
  */
 import { raceUsesToClear, raceInfo } from './raceUses.js';
 import { featUsesToClear, featInfo } from './featUses.js';
+import { classUsesReset } from './classUses.js';
 import { setDoc, deleteDoc, showPopup, sendDiscordMessage, DM_LOGIN, campaignPlayers } from './viMethods.js';
 
 /** How long a DM's short-rest call waits for the player to open their dashboard. */
@@ -357,8 +358,12 @@ async function shortRestPopup(who, fromDm)
     for(let key of raceShort){setDoc(`playerChar/${who}/stats/${key}`, false);}
     let featShort = featUsesToClear(s, "short");
     for(let key of featShort){setDoc(`playerChar/${who}/stats/${key}`, false);}
+    let classReset = classUsesReset(s, "short");
+    let classBack = [...new Set(classReset.map((r) => r[2]))];
+    for(let [key, value] of classReset){setDoc(`playerChar/${who}/stats/${key}`, value);}
     let backNames = [...new Set([...raceShort.map((k) => raceInfo(s)?.abilities.find((a) => k.startsWith(`race-${a.id}-`))?.name), ...featShort.map((k) => featInfo(s)?.abilities.find((a) => k.startsWith(`feat-${a.id}-`))?.label)].filter(Boolean))];
     let raceNote = backNames.length ? `${backNames.join(", ")} uses back.` : "";
+    if(classBack.length){raceNote += `${raceNote ? " " : ""}${classBack.join(", ").replace(/^./, (c) => c.toUpperCase())} back.`;}
     if(onlyWarlock && Object.keys(used).length)
     {
         for(let keys of Object.values(used)){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
@@ -447,6 +452,7 @@ function longRest(who)
     if(stats(who)["arcaneRecoveryUsed"]){setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, false);}
     for(let key of raceUsesToClear(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, false);}
     for(let key of featUsesToClear(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, false);}
+    for(let [key, value] of classUsesReset(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, value);}
     clearDeathSaves(who);
     return hp;
 }

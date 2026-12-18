@@ -144,7 +144,7 @@ export function raceInfo(stats)
  * Right-click on an ability: a spell opens the site's spell card (looked up like any other
  * spell); anything else shows what it does.
  */
-async function describe(a)
+export async function describe(a)
 {
     let isSpell = a.spell ?? a.tip.includes(`cast ${a.name}`);
     let found = isSpell ? await findSpell(a.name).catch(() => null) : null;
@@ -161,6 +161,7 @@ async function use(a)
 {
     if(a.spell === false){return true;} //Nothing to roll or target (a luck point...): just marked spent
     let opened = await window.openToUse?.(a.name, null, true).catch(() => false);
+    if(!opened && a.quiet){return true;} //A class feature the Actions tab doesn't have: just marked spent
     if(!opened){showPopup({title: a.label ?? a.name, message: `${a.name} isn't in the site's spell or ability lists yet, so one use is just marked spent. Here's what it does:\n\n${a.desc ?? a.tip}`, boxClass: "restPopup"});}
     return true;
 }
