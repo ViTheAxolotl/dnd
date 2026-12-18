@@ -207,6 +207,7 @@ export function makeUseRow(a, who, prefix)
     if(mustChoose){item.title = `${a.tip}\nClick the name to choose the spell.`;}
     item.appendChild(label);
     let icons = el("div", "slotBarSlots");
+    if(a.iconClass){icons.classList.add(a.iconClass);} //Its own pictures (the Drunk Campaign's cups)
     for(let n = 0; n < a.count; n++)
     {
         let id = `${prefix}-${a.id}-${n}`;

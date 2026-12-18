@@ -209,6 +209,12 @@ export function trackerList(stats, who = "")
         let tip = a.label == a.featName || a.chosen ? a.tip : `${a.featName}: ${a.tip.replace(/^[^:]*:\s*/, "")}`;
         out.push({prefix: "feat", a: {...a, tip}, category: "Feats"});
     }
+    if(window.campaign == "drunk") //The Drunk Campaign: everyone keeps count of their drinks
+    {
+        out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 5, never: true, spell: false, iconClass: "drinkIcons",
+            desc: "How many drinks your character has finished. Each cup you finish empties.",
+            tip: "Drinks: how many drinks your character has finished (click a cup to empty or refill it)."}});
+    }
     for(let t of out){t.builtIn = true;}
 
     let mine = Object.entries(custom).sort(([, x], [, y]) => (x?.at ?? 0) - (y?.at ?? 0));
@@ -223,7 +229,7 @@ export function trackerList(stats, who = "")
         let a = t.a;
         t.key = `${t.prefix}-${a.id}`;
         t.hidden = !!hidden[t.key];
-        t.rest = a.regainOne ? "one" : a.short ? "short" : "long";
+        t.rest = a.never ? "never" : a.regainOne ? "one" : a.short ? "short" : "long";
         t.defaults = {name: a.label ?? a.name, category: t.category, count: a.count, rest: t.rest, pool: !!a.pool};
         t.settings = (t.builtIn ? edits[t.key] : custom[a.id]) ?? {};
         let s = t.settings;

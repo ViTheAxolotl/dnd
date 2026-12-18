@@ -3352,3 +3352,7 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 
 /* Trackers: the same width each (long names grow), so the icons are evenly spaced */
 @media (min-width: 600px) { .raceUsesList .raceUse { min-width: 9.5em; } }
+
+/* The Drunk Campaign's drinks tracker: a full cup, emptied when it's marked */
+.drinkIcons .spell-slot-label { background-image: url('../images/drinkFull.png'); }
+.drinkIcons .spell-check-hidden:checked + .spell-slot-label { background-image: url('../images/drinkEmpty.png'); }
