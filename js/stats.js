@@ -76,6 +76,7 @@ function startSheet(tries = 0)
         {
             who = `@${tokenId}`;
             say(`You're editing ${parent.wholeChar[who]["charName"]}'s sheet: this token only. Its template is edited in the DM Site (Preset Tokens).`);
+            moveMonsterFeatures(who);
             characterSheetStarted = true;
             init();
             return;
@@ -89,6 +90,7 @@ function startSheet(tries = 0)
     if(isMonsterSheet(who) && who.startsWith("%"))
     {
         say(`You're editing the ${parent.wholeChar?.[who]?.["charName"] ?? "monster"} template. Tokens put on the map from now on start from this sheet; ones already there keep their own.`);
+        moveMonsterFeatures(who);
     }
 
     //The DM controlling a player character's token edits that character's sheet
@@ -100,6 +102,22 @@ function startSheet(tries = 0)
 
     characterSheetStarted = true;
     init();
+}
+
+/**
+ * Monster sheets made before 18 Dec 2026 put the actions in Additional Features & Traits and
+ * left Features & Traits empty: moves that text into Features & Traits (once, and only when
+ * Features is still empty and Additional is the made-up "<h4>Actions" text, not the DM's own).
+ */
+function moveMonsterFeatures(key)
+{
+    let stats = parent.wholeChar?.[key]?.["stats"];
+    let extra = String(stats?.["additionalFeat&Traits"] ?? "");
+    if(!stats || String(stats["feats"] ?? "").trim() || !/^<h4>(Actions|Bonus Actions|Reactions|Legendary Actions|Lair Actions)<\/h4>/.test(extra)){return;}
+    stats["feats"] = extra;
+    stats["additionalFeat&Traits"] = "";
+    setDoc(`playerChar/${key}/stats/feats`, extra);
+    setDoc(`playerChar/${key}/stats/additionalFeat&Traits`, "");
 }
 
 /**

@@ -747,7 +747,7 @@ function sheetEntries(list)
 /**
  * The character sheet (stats) for a stat block: abilities, saves and skills (ticked where the
  * stat block's bonus includes proficiency), HP, AC, speed, hit dice, the attacks in the Attacks
- * box, traits in Features, actions and the rest in Additional Features, spells in the spell
+ * box, traits, spellcasting and every kind of action in Features & Traits, spells in the spell
  * boxes, and a tracker for every "(3/Day)" ability and "2/day each" spell.
  */
 export function statBlockToSheet(m = {})
@@ -839,9 +839,15 @@ export function statBlockToSheet(m = {})
     let castWith = SHEET_ABILITIES.find((a) => new RegExp(`spellcasting ability is ${a}`, "i").test([...(m.traits ?? []), ...(m.actions ?? [])].map((t) => t.description).join(" ")));
     if(castWith){s.spellAbility = castWith; s.spellBonus = sheetPlus(mods[castWith] + prof); s.spellDC = sheetPlus(8 + mods[castWith] + prof);}
 
-    s.feats = sheetEntries(m.traits) + (spellText.length ? `<h5>Spellcasting</h5>${spellText.map((t) => `<div>${sheetEsc(t)}</div>`).join("")}` : "");
-    s["additionalFeat&Traits"] = [["Actions", m.actions], ["Bonus Actions", m.bonusActions], ["Reactions", m.reactions], ["Legendary Actions", m.legendaryActions], ["Lair Actions", m.lairActions]]
-        .filter(([, list]) => list?.length).map(([title, list]) => `<h4>${title}</h4>${sheetEntries(list)}`).join("");
+    //Everything goes in Features & Traits (traits, spellcasting, then each kind of action), like
+    //a character's sheet; Additional Features is left free for the DM's own notes
+    s.feats = [
+        sheetEntries(m.traits),
+        spellText.length ? `<h5>Spellcasting</h5>${spellText.map((t) => `<div>${sheetEsc(t)}</div>`).join("")}` : "",
+        ...[["Actions", m.actions], ["Bonus Actions", m.bonusActions], ["Reactions", m.reactions], ["Legendary Actions", m.legendaryActions], ["Lair Actions", m.lairActions]]
+            .filter(([, list]) => list?.length).map(([title, list]) => `<h4>${title}</h4>${sheetEntries(list)}`)
+    ].join("");
+    s["additionalFeat&Traits"] = "";
     s.characterBackstory = m.description ? String(m.description).split("\n").map((line) => `<div>${sheetEsc(line) || "<br>"}</div>`).join("") : "";
 
     //Trackers: "(3/Day)" abilities and "2/day each" spells
