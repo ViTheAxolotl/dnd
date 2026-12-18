@@ -11,11 +11,13 @@
  *     for 1 minute (no actions until it ends).
  *   • A long rest refills the cups (and the count of actions starts again with the next drink).
  *
+ * Monster tokens drink too: the DM controlling one rolls and acts with its drinks (drinker()).
+ *
  * Saved in playerChar/<char>/stats: campaign-drinks-<n> (true = drunk), drinkLast (when the
  * last one was drunk, ms), drinkActions (actions since the first drink), drinkOut (unconscious
  * until, ms).
  */
-import { setDoc, showPopup, sendDiscordMessage } from './viMethods.js';
+import { setDoc, showPopup, sendDiscordMessage, DM_LOGIN } from './viMethods.js';
 
 export const COOLDOWN = 10 * 60 * 1000;
 const KNOCKED_OUT = 60 * 1000;
@@ -28,8 +30,23 @@ const num = (value, fallback = 0) => {let n = parseInt(String(value ?? "").repla
 const clock = (ms) => {let s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;};
 const nameOf = (who) => statsOf(who)["name"] || window.wholeChar?.[who]?.["charName"] || who;
 
+/**
+ * Whose drinks count for the rolls and actions being made: the token being controlled (a
+ * monster's own sheet "@<id>", or a player character the DM controls), else your own.
+ */
+export function drinker()
+{
+    let token = window.wholeChar?.[window.player]?.["currentToken"];
+    if(token && token != window.player)
+    {
+        if(window.wholeChar?.[`@${token}`]){return `@${token}`;}
+        if(window.player == DM_LOGIN && window.wholeChar?.[token]?.["stats"]){return token;}
+    }
+    return window.player;
+}
+
 /** How many drinks the character has drunk (empty cups). */
-export function drinksDrunk(who = window.player)
+export function drinksDrunk(who = drinker())
 {
     if(window.campaign != "drunk"){return 0;}
     let stats = statsOf(who);
@@ -37,19 +54,19 @@ export function drinksDrunk(who = window.player)
 }
 
 /** What the drinks add to every roll: +1 each, up to +10. */
-export function drinkBonus(who = window.player)
+export function drinkBonus(who = drinker())
 {
     return Math.min(MAX_BONUS, drinksDrunk(who));
 }
 
 /** Time left before the next drink (ms, 0 = can drink now). */
-export function cooldownLeft(who = window.player, now = Date.now())
+export function cooldownLeft(who = drinker(), now = Date.now())
 {
     return Math.max(0, num(statsOf(who)["drinkLast"]) + COOLDOWN - now);
 }
 
 /** Time left unconscious (ms, 0 = awake). */
-export function knockedOutLeft(who = window.player, now = Date.now())
+export function knockedOutLeft(who = drinker(), now = Date.now())
 {
     return Math.max(0, num(statsOf(who)["drinkOut"]) - now);
 }
@@ -86,7 +103,7 @@ export async function clickCup(box, id, who)
 }
 
 /** Use this before an action: false (and a message) while the character is unconscious. */
-export function canAct(who = window.player)
+export function canAct(who = drinker())
 {
     let out = knockedOutLeft(who);
     if(!out){return true;}
@@ -98,7 +115,7 @@ export function canAct(who = window.player)
  * An action was used (Select Targets). With any drinks in them, every 5th one makes them roll
  * the drunk check: d20 + Constitution save (no drinks) against DC 10 + drinks.
  */
-export async function actionDone(who = window.player)
+export async function actionDone(who = drinker())
 {
     let drinks = drinksDrunk(who);
     if(!drinks){return;}
