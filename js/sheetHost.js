@@ -15,7 +15,7 @@
 
 "use strict";
 import { onValue, get, ref } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities, setDoc, DM_LOGIN, DEFAULT_CAMPAIGN } from './viMethods.js';
+import { database, dbRef, login, campaign, campaignOverride, editCharacter, SPELL_SERVICE, mergeSpells, mergeAbilities, setDoc, DM_LOGIN, DEFAULT_CAMPAIGN, mirrorSheets } from './viMethods.js';
 import { setUpPortrait } from './portrait.js';
 import { fullScreenButton, isFull } from './fullScreen.js';
 
@@ -31,15 +31,20 @@ let who = document.getElementById("sheetWho");
 let frame = document.getElementById("statSheet");
 let zoomLevel = 100;
 
+let template = new URLSearchParams(location.search).get("template"); //A monster template's sheet, from the DM Site (preset/<key>)
+
 if(!login){window.location.href = "loginPage.html?account.html";}
+else if(template && login != DM_LOGIN){who.textContent = "Only the DM can edit monster templates.";}
+else if(template){start(`%${template}`);}
 else if(!campaignOverride || !editCharacter){who.textContent = "That character isn't one of yours. Go back to My Characters and pick one.";}
 else{start();}
 
-async function start()
+async function start(character = editCharacter)
 {
-    window.player = editCharacter;
+    window.player = character;
+    let isTemplate = character.startsWith("%");
     setUpZoom();
-    let showPortrait = setUpPortrait(() => editCharacter); //This page always shows the chosen character
+    let showPortrait = setUpPortrait(() => character); //This page always shows the chosen character
     fullScreenButton(document.getElementById("sheetFullBtn"), document.getElementById("sheetBody"), {onChange: () => applySheetZoom(zoomLevel)});
     let campaignName = (await get(ref(database, `campaignList/${campaign}/name`))).val() ?? campaign;
 
@@ -59,15 +64,17 @@ async function start()
     onValue(dbRef("currentMap/"), (snapshot) => {window.wholeDB = snapshot.val() ?? {};});
 
     let opened = false;
-    onValue(dbRef("playerChar/"), (snapshot) =>
+    let chars = {}, templates = {};
+    let show = () =>
     {
-        window.wholeChar = snapshot.val() ?? {};
-        let me = window.wholeChar[editCharacter];
-        if(!me){who.textContent = "That character doesn't exist any more."; return;}
+        window.wholeChar = chars;
+        mirrorSheets(window.wholeChar, null, templates); //A template's sheet as character "%<key>" (viMethods.js)
+        let me = window.wholeChar[character];
+        if(!me){who.textContent = isTemplate ? "That template doesn't exist any more, or has no sheet." : "That character doesn't exist any more."; return;}
 
         showPortrait();
-        let shown = me["charName"] || editCharacter;
-        who.textContent = `${shown} in ${campaignName}`;
+        let shown = me["charName"] || character;
+        who.textContent = isTemplate ? `${shown} template in ${campaignName}` : `${shown} in ${campaignName}`;
         document.getElementById("sheetTitle").textContent = shown;
         document.title = `${shown} - Character Sheet`;
 
@@ -76,7 +83,9 @@ async function start()
             opened = true;
             frame.src = `stats.html?campaign=${encodeURIComponent(campaign)}`;
         }
-    });
+    };
+    onValue(dbRef("playerChar/"), (snapshot) => {chars = snapshot.val() ?? {}; show();});
+    if(isTemplate){onValue(dbRef("preset/"), (snapshot) => {templates = snapshot.val() ?? {}; show();});}
 }
 
 /* ---------- Zoom (same as the dashboard's Sheet tab) ---------- */

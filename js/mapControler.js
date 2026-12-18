@@ -36,6 +36,7 @@ import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
 import { drinkBonus, actionDone, canAct } from './drinks.js';
+import { statBlockToSheet } from '../src/statBlock.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
@@ -4105,9 +4106,35 @@ function portraitCharacter()
     let me = window.wholeChar?.[window.player];
     let tokenId = me?.["currentToken"];
     if(!tokenId || tokenId == window.player){return window.player;}
-    if(window.wholeDB?.[tokenId]?.["statBlock"]){return null;} //The sheet shows the monster
+    if(window.wholeChar?.[`@${tokenId}`]){return `@${tokenId}`;} //A monster token: its own sheet ("@<id>", viMethods.js)
+    let token = window.wholeDB?.[tokenId];
+    if(token?.["statBlock"]){giveTokenSheet(tokenId, token); return null;} //Its sheet is being made
     if(window.player == DM_LOGIN && window.wholeChar?.[tokenId]?.["stats"]){return tokenId;}
     return window.player;
+}
+
+/**
+ * A monster token put on the map before tokens had sheets: makes its sheet from its template
+ * (the preset it came from, if that has one) or its stat block. Each token keeps its own.
+ */
+const sheetsAsked = new Set();
+function giveTokenSheet(id, token)
+{
+    if(sheetsAsked.has(id)){return;}
+    sheetsAsked.add(id);
+    let template = Object.values(window.wholePre ?? {}).find((p) => p?.stats && p?.statBlock?.name && p.statBlock.name == token.statBlock?.name);
+    let stats = template ? JSON.parse(JSON.stringify(template.stats)) : statBlockToSheet(token.statBlock);
+    stats.currentHp = token.currentHp ?? stats.currentHp;
+    setDoc(`currentMap/${id}/stats`, stats);
+}
+
+/** The map changed (a monster's sheet, HP...): redraw what follows the controlled character. */
+export function refreshSheetViews()
+{
+    if(firstRun){return;}
+    showPortrait();
+    showSlotBar();
+    showTrackers();
 }
 
 const showPortrait = setUpPortrait(portraitCharacter); //Runs whenever characters change (setWholeCharCont)

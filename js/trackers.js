@@ -210,7 +210,7 @@ export function trackerList(stats, who = "")
         let tip = a.label == a.featName || a.chosen ? a.tip : `${a.featName}: ${a.tip.replace(/^[^:]*:\s*/, "")}`;
         out.push({prefix: "feat", a: {...a, tip}, category: "Feats"});
     }
-    if(window.campaign == "drunk") //The Drunk Campaign: everyone keeps count of their drinks
+    if(window.campaign == "drunk" && !/^[@%]/.test(String(who))) //The Drunk Campaign: every character (not monsters) keeps count of their drinks
     {
         out.push({prefix: "campaign", category: "Drunk Campaign", a: {id: "drinks", name: "Drinks", label: "Drinks", count: 10, spell: false, iconClass: "drinkIcons", column: "right", onBox: (box, id) => clickCup(box, id, who),
             desc: "Click a full cup to drink it, then wait 10 minutes for the next. Each drink adds +1 to all your rolls (up to +10), to hit and damage too. While you have any drinks in you, every 5 actions you roll a drunk check: a Constitution save without the drinks, DC 10 + your drinks. Fail it and you throw up every drink and are unconscious for 1 minute. The cups refill on a long rest.",
@@ -275,10 +275,10 @@ export function trackerList(stats, who = "")
  * What a rest puts back, as [[saved key, value, what it is, category], ...]. "long": everything
  * but "never"; "short": the short-rest ones, and one use of the "one" ones (the last one marked).
  */
-export function trackersReset(stats, type)
+export function trackersReset(stats, type, who = "")
 {
     let out = [];
-    for(let t of trackerList(stats))
+    for(let t of trackerList(stats, who))
     {
         let a = t.a, label = a.label ?? a.name;
         if(t.rest == "never"){continue;}
@@ -302,10 +302,10 @@ export function trackersReset(stats, type)
 }
 
 /** For the rest popups' "Also comes back" list: [{title: category, list: "A, B and C", many}]. */
-export function trackerLines(stats, type)
+export function trackerLines(stats, type, who = "")
 {
     let groups = new Map();
-    for(let t of trackerList(stats))
+    for(let t of trackerList(stats, who))
     {
         if(t.hidden || t.rest == "never" || (type == "short" && t.rest == "long")){continue;}
         let label = t.a.label ?? t.a.name;

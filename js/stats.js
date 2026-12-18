@@ -16,7 +16,7 @@
  */
 
 "use strict";
-import { DM_LOGIN, toTitleCase, setDoc, watch, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
+import { DM_LOGIN, isMonsterSheet, toTitleCase, setDoc, watch, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
 import { openSpellEditor, shareSpell } from './spellEditor.js';
 import { richEditors, alignBottoms, richHtml, isRich } from './richText.js';
 import { runImport, saveImport } from './sheetImport.js';
@@ -65,19 +65,37 @@ function startSheet(tries = 0)
     }
 
     let token = tokenId && tokenId != parent.player ? parent.wholeDB?.[tokenId] : null;
+    let note = document.getElementById("sheetOwnerNote");
+    let say = (text) => {if(note){note.hidden = false; note.textContent = text;}};
 
-    if(token?.["statBlock"])
+    //A monster token: its own character sheet ("@<id>", made from its template when it went on
+    //the map). Changes save to this token only, and go when it's deleted; the template stays
+    if(token && !parent.wholeChar?.[tokenId] && (token["stats"] || token["statBlock"]))
     {
-        showMonsterSheet(token);
+        if(parent.wholeChar?.[`@${tokenId}`])
+        {
+            who = `@${tokenId}`;
+            say(`You're editing ${parent.wholeChar[who]["charName"]}'s sheet: this token only. Its template is edited in the DM Site (Preset Tokens).`);
+            characterSheetStarted = true;
+            init();
+            return;
+        }
+        if(tries < 20){setTimeout(() => startSheet(tries + 1), 300); return;} //The dashboard is making its sheet
+        showMonsterSheet(token); //(Couldn't make one: the stat block, read-only)
         return;
+    }
+
+    //A template opened from the DM Site (sheet.html?template=<key>)
+    if(isMonsterSheet(who) && who.startsWith("%"))
+    {
+        say(`You're editing the ${parent.wholeChar?.[who]?.["charName"] ?? "monster"} template. Tokens put on the map from now on start from this sheet; ones already there keep their own.`);
     }
 
     //The DM controlling a player character's token edits that character's sheet
     if(parent.player == DM_LOGIN && token && parent.wholeChar?.[tokenId]?.["stats"])
     {
         who = tokenId;
-        let note = document.getElementById("sheetOwnerNote");
-        if(note){note.hidden = false; note.textContent = `You're editing ${parent.wholeChar[tokenId]["charName"] || tokenId}'s sheet (you control their token). Changes save to their character.`;}
+        say(`You're editing ${parent.wholeChar[tokenId]["charName"] || tokenId}'s sheet (you control their token). Changes save to their character.`);
     }
 
     characterSheetStarted = true;
@@ -341,9 +359,11 @@ function init()
 function followLiveChanges()
 {
     let lastDice = JSON.stringify(parent.wholeChar?.[who]?.["stats"]?.["multiclassHitDice"] ?? null);
-    watch(`playerChar/${who}/stats`, (snapshot) =>
+    let monster = isMonsterSheet(who); //A token's or template's sheet: its HP is on the token itself
+    watch(monster ? `playerChar/${who}` : `playerChar/${who}/stats`, (snapshot) =>
     {
-        let s = snapshot.val();
+        let v = snapshot.val();
+        let s = monster ? (v ? {...(v["stats"] ?? {}), currentHp: v["currentHp"], maxHp: v["maxHp"], tempHp: v["tempHp"]} : null) : v;
         if(!s){return;}
         for(let id of ["currentHp", "tempHp", "maxHp", "race"])
         {
@@ -923,8 +943,8 @@ function autosaveNow()
         let value = box.value;
         setDoc(`playerChar/${who}/stats/${box.id}`, value);
 
-        //HP and AC also show on the map token
-        if(["AC", "currentHp", "maxHp", "tempHp"].includes(box.id))
+        //HP and AC also show on the map token (a monster's sheet already saves them on its token)
+        if(["AC", "currentHp", "maxHp", "tempHp"].includes(box.id) && !isMonsterSheet(who))
         {
             setDoc(`playerChar/${who}/token/${box.id}`, value);
             setDoc(`currentMap/${who}/${box.id}`, value);
@@ -1004,7 +1024,7 @@ function handleRightClickRoll(e, type)
 
     let random = Math.random();
     let roll = Math.floor(random * (20)) + mod + 1; //Gives random roll
-    let message = `${who} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}${note}.`;
+    let message = `${parent.wholeChar?.[who]?.["charName"] || who} had rolled (${roll-mod})${modifier} = **${roll}** for ${toTitleCase(clicked)}${note}.`;
 
     sendDiscordMessage(message);
     alert(`Rolled (${roll-mod})${modifier} = ${roll} for ${toTitleCase(clicked)}${note}.`); //(** is bold in Discord only)

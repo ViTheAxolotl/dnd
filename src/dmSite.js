@@ -26,7 +26,7 @@ import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, up
 import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
 import { openSkillTreeManager } from './skillTreeManage.js';
-import { parseStatBlock, statBlockToPreset, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink, dandwikiPageFromLink, dandwikiToParsed } from './statBlock.js';
+import { parseStatBlock, statBlockToPreset, statBlockToSheet, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink, dandwikiPageFromLink, dandwikiToParsed } from './statBlock.js';
 import { uploadBytes, getDownloadURL, deleteObject, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
 import imageCompression from 'https://cdn.jsdelivr.net/npm/browser-image-compression@2.0.2/dist/browser-image-compression.mjs';
 
@@ -684,9 +684,10 @@ function handlePreset()
         makeToken(entry);
         let currentDiv = document.getElementById(`${db[preOrSumm][token].id}-div`);
         let names = ["Edit", "Delete", "Upload"]; //Upload = put it on the map
+        if(preOrSumm == 0 && (entry.stats || entry.statBlock)){names.push("Sheet");} //A monster template: its character sheet
         let feilds = [];
 
-        for(let i = 0; i < 3; i++)
+        for(let i = 0; i < names.length; i++)
         {
             //Each button already says what it does, so no "Edit:" style label in front of it
             feilds[i] = makeRowButton(names[i]);
@@ -699,6 +700,7 @@ function handlePreset()
         feilds[0].onclick = addPreset;
         feilds[1].onclick = deletePreset;
         feilds[2].onclick = addToMap;
+        if(feilds[3]){feilds[3].onclick = openTemplateSheet;}
     }
     
     let addButton = document.createElement("button");
@@ -707,6 +709,25 @@ function handlePreset()
 
     if(preOrSumm == 1){addActions(makeSummonToggle(), addButton);}
     else{addActions(addButton);}
+}
+
+/**
+ * Sheet on a monster template's row: opens its character sheet (sheet.html?template=<key>) in a
+ * new tab, making it from the stat block first if it doesn't have one yet. Tokens put on the
+ * map copy this sheet; each then keeps its own.
+ */
+async function openTemplateSheet()
+{
+    let key = this.dataset.key;
+    let folder = "preset";
+    let entry = db[preOrSumm][key];
+    if(!entry?.stats && entry?.statBlock)
+    {
+        let stats = statBlockToSheet(entry.statBlock);
+        await setDoc(`${folder}/${key}/stats`, stats);
+        entry.stats = stats;
+    }
+    window.open(`sheet.html?template=${encodeURIComponent(key)}&campaign=${encodeURIComponent(campaign)}`, "_blank");
 }
 
 /**
@@ -782,7 +803,8 @@ function updatePreset()
 function addToMap()
 {
     let key = this.dataset.key;
-    let token = {...db[preOrSumm][key]}; //A copy, so the preset itself keeps its own id
+    let token = JSON.parse(JSON.stringify(db[preOrSumm][key])); //A copy, so the preset itself keeps its own id (and the token its own sheet)
+    if(!token.stats && token.statBlock){token.stats = statBlockToSheet(token.statBlock);} //An older template: its sheet from the stat block
     let id = token.id ?? key;
     
     if(Object.keys(window.top.parent.wholeDB).includes(id))
@@ -3689,6 +3711,7 @@ function addToken()
         : table.startsWith("playerChar/Vi/summons/") ? window.top.parent.wholeSummons?.[id]
         : window.top.parent.wholeDB?.[id];
     let keep = existing?.statBlock ? {statBlock : existing.statBlock} : {};
+    if(existing?.stats){keep.stats = existing.stats;} //Its character sheet (monsters: js/viMethods.js "Token and template sheets")
 
     setDoc(table,
     {

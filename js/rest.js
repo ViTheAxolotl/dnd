@@ -173,10 +173,14 @@ async function restOne(who)
     else if(choice == "long"){confirmLongRest(who);}
 }
 
-/** The sheet the DM is on: the token they control if it has a sheet (a test character...), else their own. */
+/**
+ * The sheet the DM is on: the token they control (a monster's own sheet "@<id>", or a player
+ * character's), else their own.
+ */
 function dmSheet()
 {
     let token = window.wholeChar?.[DM_LOGIN]?.["currentToken"];
+    if(token && token != DM_LOGIN && window.wholeChar?.[`@${token}`]){return `@${token}`;}
     let who = token && window.wholeChar?.[token]?.["stats"] ? token : DM_LOGIN;
     return window.wholeChar?.[who]?.["stats"] ? who : null;
 }
@@ -240,7 +244,7 @@ async function shortRestPopup(who, fromDm)
     else{html += `<p class="restNote">No hit dice left. They come back on a long rest.</p>`;}
 
     if(onlyWarlock && Object.keys(used).length){html += `<p class="restLine">Your used Pact Magic slots will come back.</p>`;}
-    let trackerShortLines = trackerLines(s, "short");
+    let trackerShortLines = trackerLines(s, "short", who);
 
     if(canRecover)
     {
@@ -327,7 +331,7 @@ async function shortRestPopup(who, fromDm)
 
     //Spell slots
     let slotNote = "";
-    let trackerReset = trackersReset(s, "short"); //Racial, class, feat and their own trackers (js/trackers.js)
+    let trackerReset = trackersReset(s, "short", who); //Racial, class, feat and their own trackers (js/trackers.js)
     for(let [key, value] of trackerReset){setDoc(`playerChar/${who}/stats/${key}`, value);}
     let backNames = [...new Set(trackerReset.map((r) => r[2]))];
     let raceNote = backNames.length ? `${backNames.join(", ").replace(/^./, (c) => c.toUpperCase())} back.` : "";
@@ -375,7 +379,7 @@ async function confirmLongRest(who)
     open = true;
     try
     {
-        let lines = trackerLines(stats(who), "long"); //Racial, class, feat and their own trackers
+        let lines = trackerLines(stats(who), "long", who); //Racial, class, feat and their own trackers
         let html = `<p class="restLine">Your HP goes back to full and temp HP goes away. All hit dice and spell slots come back, and death saves are cleared.</p>`
             + remindersHtml(remindersFor(classesOf(who), "long"), lines);
         let go = await showPopup({title: `Long Rest: ${nameOf(who)}`, html, boxClass: "restPopup",
@@ -397,7 +401,7 @@ function longRest(who)
     setDoc(`playerChar/${who}/stats/multiclassHitDice`, dice);
     for(let keys of Object.values(usedSlotsOf(who))){for(let key of keys){setDoc(`playerChar/${who}/stats/${key}`, false);}}
     if(stats(who)["arcaneRecoveryUsed"]){setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, false);}
-    for(let [key, value] of trackersReset(stats(who), "long")){setDoc(`playerChar/${who}/stats/${key}`, value);}
+    for(let [key, value] of trackersReset(stats(who), "long", who)){setDoc(`playerChar/${who}/stats/${key}`, value);}
     clearDeathSaves(who);
     return hp;
 }
@@ -434,7 +438,7 @@ async function dmRest()
 
         let doc = popupDoc();
         let buttons = [{label: "Short Rest", value: "short"}, {label: "Long Rest", value: "long", primary: true}];
-        if(mine){buttons.push({label: `Rest ${nameOf(mine)} (your sheet)`, value: "mine"});}
+        if(mine){buttons.push({label: `Rest ${nameOf(mine)}${mine == DM_LOGIN ? " (your sheet)" : ""}`, value: "mine"});}
         buttons.push({label: "Cancel", value: null});
         let waiting = showPopup({title: "Rest the party", html, boxClass: "restPopup", buttons});
         let box = [...doc.querySelectorAll(".restPopup")].pop();

@@ -292,7 +292,7 @@ export function statBlockToPreset(parsed, picture = "invisible-")
     let hp = String(parsed.hp ?? "").trim() || "1";
     let ac = String(parsed.ac ?? "").trim() || "10";
     return {border: "invisible", name: picture, title: parsed.name ?? "", maxHp: hp, currentHp: hp, tempHp: "0", AC: ac,
-        isSummon: false, map: "", xPos: "1", yPos: "A", statBlock: statBlockRecord(parsed)};
+        isSummon: false, map: "", xPos: "1", yPos: "A", statBlock: statBlockRecord(parsed), stats: statBlockToSheet(parsed)};
 }
 
 /** Database keys can't hold . # $ [ ] / */
@@ -697,4 +697,170 @@ export function blockIdFromLink(link)
 {
     let match = String(link ?? "").match(/\/block\/(\d+)/) ?? String(link ?? "").trim().match(/^(\d+)$/);
     return match ? match[1] : null;
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  A monster's character sheet                                                          *
+ *  Templates (preset/<key>/stats) and the tokens put on the map from them              *
+ *  (currentMap/<id>/stats) use the same character sheet as the players. This builds   *
+ *  one from a stat block; after that the template or token is edited on its own.      *
+ * ------------------------------------------------------------------------------------ */
+
+const SHEET_ABILITIES = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+const SHEET_SKILLS = {acrobatics: "Dexterity", animalHandling: "Wisdom", arcana: "Intelligence", athletics: "Strength",
+    deception: "Charisma", history: "Intelligence", insight: "Wisdom", intimidation: "Charisma", investigation: "Intelligence",
+    medicine: "Wisdom", nature: "Intelligence", perception: "Wisdom", performance: "Charisma", persuasion: "Charisma",
+    religion: "Intelligence", slightOfHand: "Dexterity", stealth: "Dexterity", survival: "Wisdom"};
+const SPELL_BOX_COUNT = {0: 10, 1: 15, 2: 10, 3: 11, 4: 12, 5: 11, 6: 9, 7: 8, 8: 8, 9: 6};
+const sheetEsc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const sheetPlus = (n) => (n >= 0 ? "+" : "") + n;
+const sheetNum = (v, fallback = null) => {let m = String(v ?? "").match(/-?\d+/); return m ? parseInt(m[0]) : fallback;};
+
+/** The proficiency bonus for a challenge rating ("1/4", "4", "17"). */
+function profForCr(cr)
+{
+    let text = String(cr ?? "").trim();
+    let n = text.includes("/") ? 0 : parseFloat(text);
+    if(!Number.isFinite(n)){n = 0;}
+    return n < 5 ? 2 : Math.min(9, 2 + Math.floor((n - 1) / 4));
+}
+
+/** "Str +4, Dex +2" / "Athletics +6, Sleight of Hand +5" -> {squashed name: bonus} */
+function bonusList(text)
+{
+    let out = {};
+    for(let part of String(text ?? "").split(/[,;]/))
+    {
+        let m = part.match(/^\s*([A-Za-z][A-Za-z ']*?)\s*([+-]\s*\d+)/);
+        if(m){out[m[1].toLowerCase().replace(/[^a-z]/g, "")] = parseInt(m[2].replace(/\s/g, ""));}
+    }
+    return out;
+}
+
+/** <h5>Name</h5><div>text</div>... for the big boxes. */
+function sheetEntries(list)
+{
+    return (list ?? []).filter((a) => a && (a.name || a.description))
+        .map((a) => `<h5>${sheetEsc(a.name ?? "")}</h5>` + String(a.description ?? "").split("\n").map((line) => `<div>${sheetEsc(line) || "<br>"}</div>`).join("")).join("");
+}
+
+/**
+ * The character sheet (stats) for a stat block: abilities, saves and skills (ticked where the
+ * stat block's bonus includes proficiency), HP, AC, speed, hit dice, the attacks in the Attacks
+ * box, traits in Features, actions and the rest in Additional Features, spells in the spell
+ * boxes, and a tracker for every "(3/Day)" ability and "2/day each" spell.
+ */
+export function statBlockToSheet(m = {})
+{
+    let s = {};
+    let prof = sheetNum(m.proficiency) ?? profForCr(m.cr);
+    s.name = m.name ?? "";
+    s["class"] = m.cr != null && m.cr !== "" ? `CR ${m.cr}` : "Monster";
+    s.race = [m.size, m.type].filter(Boolean).join(" ");
+    s.alignment = m.alignment ?? "";
+    s.background = "";
+    s.lv = String(Math.max(1, 4 * prof - 7)); //The sheet works out proficiency from the level: this level gives the stat block's
+    s.proficiency = sheetPlus(prof);
+
+    let mods = {};
+    for(let a of SHEET_ABILITIES)
+    {
+        let score = sheetNum(m.abilities?.[a]?.score, 10);
+        mods[a] = Math.floor((score - 10) / 2);
+        s[`${a}-ext`] = String(score);
+        s[a] = sheetPlus(mods[a]);
+    }
+
+    let tick = (key, modifier, given) => //Proficient (and expertise) when the stat block's bonus includes it
+    {
+        let proficient = given != null && given >= modifier + prof;
+        let expertise = given != null && given >= modifier + 2 * prof;
+        s[`${key}-btn`] = proficient;
+        if(expertise){s[`${key}-expertise`] = true;}
+        s[key] = sheetPlus(modifier + (proficient ? prof : 0) + (expertise ? prof : 0));
+    };
+    let saves = bonusList(m.savingThrows);
+    for(let a of SHEET_ABILITIES){tick(`${a}Save`, mods[a], saves[a.slice(0, 3).toLowerCase()] ?? saves[a.toLowerCase()]);}
+    let skills = bonusList(m.skills);
+    for(let [skill, a] of Object.entries(SHEET_SKILLS))
+    {
+        let name = skill == "slightOfHand" ? "sleightofhand" : skill.toLowerCase();
+        tick(skill, mods[a], skills[name]);
+    }
+    s.passivePerception = String(10 + sheetNum(s.perception, 0));
+    s.Initiative = sheetPlus(mods.Dexterity);
+
+    s.AC = String(sheetNum(m.ac, 10));
+    s.maxHp = String(sheetNum(m.hp, 1));
+    s.currentHp = s.maxHp;
+    s.tempHp = "0";
+    s.Speed = m.speed ?? "";
+    let hd = String(m.hitDice ?? "").match(/(\d+)\s*d\s*(\d+)/i);
+    if(hd){s.multiclassHitDice = [{dieSize: `d${hd[2]}`, totalCount: parseInt(hd[1]), currentCount: parseInt(hd[1])}]; s.totalHitDice = hd[1];}
+
+    s.profAndLang = [["Languages", m.languages], ["Senses", m.senses], ["Damage Vulnerabilities", m.damageVulnerabilities],
+        ["Damage Resistances", m.damageResistances], ["Damage Immunities", m.damageImmunities], ["Condition Immunities", m.conditionImmunities]]
+        .filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `<div><b>${sheetEsc(k)}:</b> ${sheetEsc(v)}</div>`).join("");
+
+    //Attacks: the ones with an attack bonus, in the three Attacks boxes
+    let attacks = (m.actions ?? []).map((a) =>
+    {
+        let text = String(a.description ?? "");
+        let hit = text.match(/(?:attack roll:?\s*|^|\s)([+-]\d+)(?:\s+to hit)?/i);
+        if(!/attack/i.test(text) || !hit){return null;}
+        let dice = text.match(/\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s*([A-Za-z]+)?/);
+        return {name: a.name, bonus: hit[1], damage: dice ? `${dice[1].replace(/\s+/g, "")}${dice[2] ? ` ${dice[2]}` : ""}` : ""};
+    }).filter(Boolean);
+    attacks.slice(0, 3).forEach((a, i) => {s[`actionName${i + 1}`] = a.name; s[`actionBonus${i + 1}`] = a.bonus; s[`actionDamage${i + 1}`] = a.damage;});
+
+    //Spells: at-will and cantrips in the cantrip boxes, "1st level (4 slots)" in that level's boxes
+    let spellText = [];
+    let filled = {};
+    let place = (level, name) =>
+    {
+        filled[level] = (filled[level] ?? 0) + 1;
+        if(filled[level] > SPELL_BOX_COUNT[level]){return;}
+        s[level == 0 ? `can-${filled[level]}` : `lvl${level}-${filled[level]}`] = name.replace(/\s*\(.*?\)/g, "").replace(/\*/g, "").trim();
+    };
+    for(let line of m.spellcasting ?? [])
+    {
+        let freq = String(line.frequency ?? "");
+        spellText.push(`${freq}: ${(line.spells ?? []).join(", ")}`);
+        let level = freq.match(/^(\d+)(?:st|nd|rd|th)/);
+        if(/^(at will|cantrip)/i.test(freq)){for(let sp of line.spells ?? []){place(0, sp);}}
+        else if(level)
+        {
+            let n = parseInt(level[1]);
+            for(let sp of line.spells ?? []){place(n, sp);}
+            let slots = freq.match(/(\d+)\s*slots?/i);
+            if(slots){s[`level${n}-slot`] = slots[1];}
+        }
+    }
+    let castWith = SHEET_ABILITIES.find((a) => new RegExp(`spellcasting ability is ${a}`, "i").test([...(m.traits ?? []), ...(m.actions ?? [])].map((t) => t.description).join(" ")));
+    if(castWith){s.spellAbility = castWith; s.spellBonus = sheetPlus(mods[castWith] + prof); s.spellDC = sheetPlus(8 + mods[castWith] + prof);}
+
+    s.feats = sheetEntries(m.traits) + (spellText.length ? `<h5>Spellcasting</h5>${spellText.map((t) => `<div>${sheetEsc(t)}</div>`).join("")}` : "");
+    s["additionalFeat&Traits"] = [["Actions", m.actions], ["Bonus Actions", m.bonusActions], ["Reactions", m.reactions], ["Legendary Actions", m.legendaryActions], ["Lair Actions", m.lairActions]]
+        .filter(([, list]) => list?.length).map(([title, list]) => `<h4>${title}</h4>${sheetEntries(list)}`).join("");
+    s.characterBackstory = m.description ? String(m.description).split("\n").map((line) => `<div>${sheetEsc(line) || "<br>"}</div>`).join("") : "";
+
+    //Trackers: "(3/Day)" abilities and "2/day each" spells
+    let custom = {};
+    let at = 1;
+    let add = (name, uses, text) => {custom[`m${at}`] = {name, category: m.name || "Monster", uses: String(uses), rest: "long", display: "auto", left: {type: "text", text: String(text ?? "")}, right: {type: "mark"}, at: at++};};
+    for(let group of ["traits", "actions", "bonusActions", "reactions", "legendaryActions"])
+    {
+        for(let a of m[group] ?? [])
+        {
+            let per = String(a.name ?? "").match(/^(.*?)\s*\((\d+)\/day\)/i);
+            if(per){add(per[1].trim(), per[2], a.description);}
+        }
+    }
+    for(let line of m.spellcasting ?? [])
+    {
+        let per = String(line.frequency ?? "").match(/^(\d+)\/day/i);
+        if(per){for(let sp of line.spells ?? []){add(sp.replace(/\s*\(.*?\)/g, "").trim(), per[1], `${line.frequency}: ${sp}`);}}
+    }
+    if(Object.keys(custom).length){s.trackers = {custom};}
+    return s;
 }

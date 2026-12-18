@@ -24,9 +24,9 @@
 
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js'; 
-import { auth, database, toTitleCase, setDoc, dbRef, character, SPELL_SERVICE, mergeSpells, mergeAbilities } from './js/viMethods.js';
+import { auth, database, toTitleCase, setDoc, dbRef, character, SPELL_SERVICE, mergeSpells, mergeAbilities, mirrorSheets } from './js/viMethods.js';
 import { setMode, setWholeDB, setWholeTO, setWholeSummons, setWholeBubbles, setWholeRulers, loadTabs } from './src/map.js';
-import { setWholeInteractive, setWholeCharCont, setWholeQuests } from './js/mapControler.js';
+import { setWholeInteractive, setWholeCharCont, setWholeQuests, refreshSheetViews } from './js/mapControler.js';
 
 // Global stores, filled in by the listeners below. Other pages read them via window.top.parent.
 window.wholeCustom = {};
@@ -115,9 +115,10 @@ onValue(currentMapRef, (snapshot) =>
 {
     const data = snapshot.val();
     wholeDB = data ?? {};
+    mirrorSheets(wholeChar, wholeDB); //Monster tokens' sheets, as characters "@<id>" (viMethods.js)
     mapArrived = true;
     arrived("map"); //(before drawing, so a drawing error can't hold the tabs back)
-    if(charsArrived){setWholeDB(wholeDB);}
+    if(charsArrived){setWholeDB(wholeDB); refreshSheetViews();}
 });
 
 const charRef = dbRef('playerChar/');
@@ -125,6 +126,7 @@ onValue(charRef, (snapshot) =>
 {
     const data = snapshot.val();
     wholeChar = data;
+    mirrorSheets(wholeChar, wholeDB); //Monster tokens' sheets, as characters "@<id>" (viMethods.js)
     arrived("chars"); //(before anything else here, so an error below can't hold the tabs back)
     // The DM (Vi) can ask everyone for a save/check; saveOrCheck holds which ability is being asked for.
     window.wholeRespone = data?.["Vi"]?.["responses"] ?? {};

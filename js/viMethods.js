@@ -110,10 +110,74 @@ export let editCharacter = null;    //The character from ?char=, if this login o
  */
 export function dbPath(path)
 {
-    let clean = String(path ?? "").replace(/^\/+/, "");
+    let clean = sheetPath(String(path ?? "").replace(/^\/+/, ""));
     let top = clean.split("/")[0];
     if(SHARED_PATHS.includes(top) || campaign == null){return clean;}
     return clean == "" ? `campaigns/${campaign}` : `campaigns/${campaign}/${clean}`;
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Token and template sheets                                                            *
+ *  A monster token on the map (currentMap/<id>) and a monster template (preset/<key>)  *
+ *  carry the same character sheet as the players, in their own "stats". So the sheet,   *
+ *  trackers and rests work on them unchanged, they go by a character key of their own: *
+ *  "@<id>" for a token and "%<key>" for a template. Their paths are moved here:        *
+ *    playerChar/@goblin/stats/lv        -> currentMap/goblin/stats/lv                  *
+ *    playerChar/@goblin/stats/currentHp -> currentMap/goblin/currentHp (HP and AC are  *
+ *                                          the token's own, the ones the map shows)    *
+ *    playerChar/@goblin/token/x         -> currentMap/goblin/x                         *
+ *    playerChar/%guard/...              -> preset/guard/...                            *
+ *  and mirrorSheets() puts them in window.wholeChar under those keys.                  *
+ * ------------------------------------------------------------------------------------ */
+const SHEET_TOKEN_FIELDS = ["currentHp", "maxHp", "tempHp", "AC"];
+
+/** Is this character key a token's ("@goblin") or a template's ("%guard") sheet? */
+export function isMonsterSheet(key)
+{
+    return /^[@%]/.test(String(key ?? ""));
+}
+
+function sheetPath(clean)
+{
+    let m = clean.match(/^playerChar\/([@%])([^\/]+)(?:\/(.*))?$/);
+    if(!m){return clean;}
+    let base = `${m[1] == "@" ? "currentMap" : "preset"}/${m[2]}`;
+    let rest = m[3] ?? "";
+    if(rest == "token"){rest = "";}
+    else if(rest.startsWith("token/")){rest = rest.slice(6);}
+    else
+    {
+        let field = rest.match(/^stats\/([^\/]+)$/);
+        if(field && SHEET_TOKEN_FIELDS.includes(field[1])){rest = field[1];}
+    }
+    return rest ? `${base}/${rest}` : base;
+}
+
+/** How a token or template looks as a character: {charName, stats (with its HP and AC), token}. */
+export function sheetView(t)
+{
+    let stats = {...(t.stats ?? {})};
+    for(let field of SHEET_TOKEN_FIELDS){if(t[field] != null){stats[field] = t[field];}}
+    let name = t.charName || String(t.title ?? "").split(":")[0].split(",")[0].trim() || stats.name || "Monster";
+    return {charName: name, stats, token: t, image: t.image};
+}
+
+/**
+ * Puts every map token and template that has a sheet into chars (window.wholeChar) as "@<id>"
+ * and "%<key>". Call whenever the characters, the map or the templates change.
+ */
+export function mirrorSheets(chars = window.wholeChar, tokens = window.wholeDB, templates = null)
+{
+    if(!chars || typeof chars != "object"){return;}
+    for(let key of Object.keys(chars)){if(isMonsterSheet(key)){delete chars[key];}}
+    for(let [id, t] of Object.entries(tokens ?? {}))
+    {
+        if(t && typeof t == "object" && t.stats && typeof t.stats == "object" && !chars[id]){chars[`@${id}`] = sheetView(t);}
+    }
+    for(let [key, t] of Object.entries(templates ?? {}))
+    {
+        if(t && typeof t == "object" && t.stats && typeof t.stats == "object"){chars[`%${key}`] = sheetView(t);}
+    }
 }
 
 /**
