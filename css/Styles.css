@@ -3359,3 +3359,8 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 
 /* Trackers shown in the right column, under HP (the Drunk Campaign's drinks) */
 #sideTrackers { margin: 10px 0 4px; }
+/* On its own in the right column, the cups are bigger: two rows of 5 */
+#sideTrackers .drinkIcons { display: grid; grid-template-columns: repeat(5, auto); justify-content: center; gap: 6px 10px; }
+#sideTrackers .drinkIcons .spell-slot-label { width: 52px; height: 52px; }
+#sideTrackers .raceUseName { font-size: 1rem; margin-bottom: 8px; }
+#sideTrackers .raceUsesTitle { font-size: 1.2rem; }
