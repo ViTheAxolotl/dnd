@@ -35,7 +35,7 @@ import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
-import { drinkBonus, actionDone, canAct } from './drinks.js';
+import { drinkBonus, actionDone, canAct, drinker } from './drinks.js';
 import { statBlockToSheet } from '../src/statBlock.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
@@ -392,6 +392,22 @@ function basicRoll(amount, dice)
  * ifName: "discord" puts the player's name in front; "finalResult" returns just the total.
  * On a d20, a player holding Bardic Inspiration is asked whether to add a d6 (and it's used up).
  */
+/**
+ * Who is rolling, for the messages: the token being controlled (a monster's sheet name, a
+ * player character the DM controls, or a token's title), else the player.
+ */
+function rollerName()
+{
+    let who = drinker();
+    if(who != window.player){return window.wholeChar?.[who]?.["charName"] || toTitleCase(String(who).replace(/^@/, ""));}
+    let token = window.wholeChar?.[window.player]?.["currentToken"];
+    if(window.player == DM_LOGIN && token && token != window.player && window.wholeDB?.[token])
+    {
+        return String(window.wholeDB[token]["title"] ?? "").split(":")[0].split(",")[0].trim() || toTitleCase(token);
+    }
+    return window.player;
+}
+
 function diceRoller(amount, dice, modifier, ifName)
 {
     let drunk = String(dice) == "100" ? 0 : drinkBonus(); //The Drunk Campaign: +1 per drink (js/drinks.js), not on d100s
@@ -402,7 +418,7 @@ function diceRoller(amount, dice, modifier, ifName)
     let viewMod = `${modifier}`;
     if(modifier >= 0 && !viewMod.includes("+")){viewMod = "+" + modifier;} //Adds the + if the modifier is positive
     let message = ""; 
-    if(ifName == "discord"){message = `${window.player} rolled `;} //Creates the message for discord
+    if(ifName == "discord"){message = `${rollerName()} rolled `;} //Creates the message for discord
     message += ` *${amount}d${dice}${viewMod}* : *(`;
     
     for(let roll of rolls) //For each die that was rolled
@@ -486,7 +502,7 @@ function handleDiceRoll()
                             break;
                     }
 
-                    sendDiscordMessage(`${window.player} rolled ${amount}d${dice}+${modifier}: (${parseInt(usersRoll)-modifier})+${modifier}= ${usersRoll}. First Roll: ${take}, Second Roll: ${take2}.`);
+                    sendDiscordMessage(`${rollerName()} rolled ${amount}d${dice}+${modifier}: (${parseInt(usersRoll)-modifier})+${modifier}= ${usersRoll}. First Roll: ${take}, Second Roll: ${take2}.`);
                 }
 
                 else
@@ -510,12 +526,12 @@ function handleDiceRoll()
 
                 if(roll <= dc)
                 {
-                    sendDiscordMessage(`${window.player} has failed their infusion save, with a roll of ${roll}, needed at least ${dc}.`);
+                    sendDiscordMessage(`${rollerName()} has failed their infusion save, with a roll of ${roll}, needed at least ${dc}.`);
                 }
 
                 else
                 {
-                    sendDiscordMessage(`${window.player} has succeeded their infusion save, with a roll of ${roll}, got above ${dc}.`);
+                    sendDiscordMessage(`${rollerName()} has succeeded their infusion save, with a roll of ${roll}, got above ${dc}.`);
                 }
                 break;
             }
@@ -546,7 +562,7 @@ function handleDiceRoll()
                         break;
                 }
 
-                sendDiscordMessage(`${window.player} rolled 1d20+${modifier[1]}: (${parseInt(usersRoll)-modifier[1]})+${modifier[1]}= ${usersRoll} on their ${modifier[0]}. First Roll: ${take}, Second Roll: ${take2}.`);
+                sendDiscordMessage(`${rollerName()} rolled 1d20+${modifier[1]}: (${parseInt(usersRoll)-modifier[1]})+${modifier[1]}= ${usersRoll} on their ${modifier[0]}. First Roll: ${take}, Second Roll: ${take2}.`);
             }
 
             else
