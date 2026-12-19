@@ -27,7 +27,7 @@
 "use strict";
 
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
-import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter } from './viMethods.js';
+import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter, templateFor } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes } from './spellText.js';
 import { fullScreenButton, isFull } from './expandView.js';
@@ -4124,24 +4124,55 @@ function portraitCharacter()
     if(!tokenId || tokenId == window.player){return window.player;}
     if(window.wholeChar?.[`@${tokenId}`]){return `@${tokenId}`;} //A monster token: its own sheet ("@<id>", viMethods.js)
     let token = window.wholeDB?.[tokenId];
-    if(token?.["statBlock"]){giveTokenSheet(tokenId, token); return null;} //Its sheet is being made
+    //A monster without its sheet yet (its picture has a template, or an older one with a stat block)
+    if(token && !window.wholeChar?.[tokenId] && (templateFor(token) || token["statBlock"])){giveTokenSheet(tokenId, token); return null;}
     if(window.player == DM_LOGIN && window.wholeChar?.[tokenId]?.["stats"]){return tokenId;}
     return window.player;
 }
 
 /**
- * A monster token put on the map before tokens had sheets: makes its sheet from its template
- * (the preset it came from, if that has one) or its stat block. Each token keeps its own.
+ * A token that has no sheet yet: gives it its own copy of the template linked to its picture
+ * (DM Site, Templates), or else a sheet made from its stat block. Each token keeps its own.
+ * fresh: the token was just put on the map, so it also takes the template's HP and AC.
  */
 const sheetsAsked = new Set();
-function giveTokenSheet(id, token)
+function giveTokenSheet(id, token, fresh = false)
 {
     if(sheetsAsked.has(id)){return;}
+    let template = templateFor(token);
+    if(!template && !token?.["statBlock"]){return;}
     sheetsAsked.add(id);
-    let template = Object.values(window.wholePre ?? {}).find((p) => p?.stats && p?.statBlock?.name && p.statBlock.name == token.statBlock?.name);
     let stats = template ? JSON.parse(JSON.stringify(template.stats)) : statBlockToSheet(token.statBlock);
-    stats.currentHp = token.currentHp ?? stats.currentHp;
+    if(fresh && template)
+    {
+        for(let [field, value] of [["maxHp", stats.maxHp], ["currentHp", stats.maxHp], ["AC", stats.AC]])
+        {
+            if(value != null && value !== ""){setDoc(`currentMap/${id}/${field}`, String(value));}
+        }
+    }
+    else{stats.currentHp = token.currentHp ?? stats.currentHp;}
     setDoc(`currentMap/${id}/stats`, stats);
+}
+
+/**
+ * The DM's page, whenever the map changes: every token that has just been put on the map (by any
+ * DM Site tool, a loaded board or a summon) and has no sheet gets its picture's template sheet.
+ * Tokens already there when the page opened get theirs when they're first controlled.
+ */
+let tokensSeen = null;
+export function applyTemplates(tokens = window.wholeDB)
+{
+    if(window.player != DM_LOGIN || !tokens){return;}
+    let ids = Object.keys(tokens).filter((id) => tokens[id] && typeof tokens[id] == "object");
+    if(tokensSeen == null){tokensSeen = new Set(ids); return;}
+    for(let id of [...tokensSeen]){if(!ids.includes(id)){tokensSeen.delete(id); sheetsAsked.delete(id);}} //Deleted: the id can be used again
+    for(let id of ids)
+    {
+        if(tokensSeen.has(id)){continue;}
+        tokensSeen.add(id);
+        let token = tokens[id];
+        if(!token["stats"] && !window.wholeChar?.[id] && templateFor(token)){giveTokenSheet(id, token, true);}
+    }
 }
 
 /** The map changed (a monster's sheet, HP...): redraw what follows the controlled character. */

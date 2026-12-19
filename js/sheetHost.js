@@ -31,7 +31,7 @@ let who = document.getElementById("sheetWho");
 let frame = document.getElementById("statSheet");
 let zoomLevel = 100;
 
-let template = new URLSearchParams(location.search).get("template"); //A monster template's sheet, from the DM Site (preset/<key>)
+let template = new URLSearchParams(location.search).get("template"); //A monster template's sheet, from the DM Site (templates/<key>)
 
 if(!login){window.location.href = "loginPage.html?account.html";}
 else if(template && login != DM_LOGIN){who.textContent = "Only the DM can edit monster templates.";}
@@ -85,7 +85,7 @@ async function start(character = editCharacter)
         }
     };
     onValue(dbRef("playerChar/"), (snapshot) => {chars = snapshot.val() ?? {}; show();});
-    if(isTemplate){onValue(dbRef("preset/"), (snapshot) => {templates = snapshot.val() ?? {}; show();});}
+    if(isTemplate){onValue(dbRef("templates/"), (snapshot) => {templates = snapshot.val() ?? {}; show();});}
 }
 
 /* ---------- Zoom (same as the dashboard's Sheet tab) ---------- */

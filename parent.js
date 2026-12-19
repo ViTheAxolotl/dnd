@@ -26,7 +26,7 @@ import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js'; 
 import { auth, database, toTitleCase, setDoc, dbRef, character, SPELL_SERVICE, mergeSpells, mergeAbilities, mirrorSheets } from './js/viMethods.js';
 import { setMode, setWholeDB, setWholeTO, setWholeSummons, setWholeBubbles, setWholeRulers, loadTabs } from './src/map.js';
-import { setWholeInteractive, setWholeCharCont, setWholeQuests, refreshSheetViews } from './js/mapControler.js';
+import { setWholeInteractive, setWholeCharCont, setWholeQuests, refreshSheetViews, applyTemplates } from './js/mapControler.js';
 
 // Global stores, filled in by the listeners below. Other pages read them via window.top.parent.
 window.wholeCustom = {};
@@ -119,6 +119,7 @@ onValue(currentMapRef, (snapshot) =>
     mapArrived = true;
     arrived("map"); //(before drawing, so a drawing error can't hold the tabs back)
     if(charsArrived){setWholeDB(wholeDB); refreshSheetViews();}
+    applyTemplates(wholeDB); //New tokens get their picture's template sheet (the DM's page does it)
 });
 
 const charRef = dbRef('playerChar/');
@@ -197,6 +198,10 @@ onValue(presetRef, (snapshot) =>
     const data = snapshot.val();
     wholePre = data;
 });
+
+//Monster templates (DM Site, Templates): a character sheet linked to a token picture
+window.wholeTemplates = {};
+onValue(dbRef('templates/'), (snapshot) => {window.wholeTemplates = snapshot.val() ?? {};});
 
 // The DM tools can force one player's page to reload by writing their name here.
 const refreshRef = dbRef(`playerChar/Vi/playerRefresh`);

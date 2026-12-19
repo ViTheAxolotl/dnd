@@ -16,7 +16,7 @@
  */
 
 "use strict";
-import { DM_LOGIN, isMonsterSheet, toTitleCase, setDoc, watch, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed } from './viMethods.js';
+import { DM_LOGIN, isMonsterSheet, toTitleCase, setDoc, watch, statFormat, skillDecrypt, reload, deleteDoc, sendDiscordMessage, showPopup, findSpell, showSpellCard, showSpellMissing, removeNamed, templateFor } from './viMethods.js';
 import { openSpellEditor, shareSpell } from './spellEditor.js';
 import { richEditors, alignBottoms, richHtml, isRich } from './richText.js';
 import { runImport, saveImport } from './sheetImport.js';
@@ -70,12 +70,12 @@ function startSheet(tries = 0)
 
     //A monster token: its own character sheet ("@<id>", made from its template when it went on
     //the map). Changes save to this token only, and go when it's deleted; the template stays
-    if(token && !parent.wholeChar?.[tokenId] && (token["stats"] || token["statBlock"]))
+    if(token && !parent.wholeChar?.[tokenId] && (token["stats"] || token["statBlock"] || templateFor(token, parent.wholeTemplates)))
     {
         if(parent.wholeChar?.[`@${tokenId}`])
         {
             who = `@${tokenId}`;
-            say(`You're editing ${parent.wholeChar[who]["charName"]}'s sheet: this token only. Its template is edited in the DM Site (Preset Tokens).`);
+            say(`You're editing ${parent.wholeChar[who]["charName"]}'s sheet: this token only. Its template is edited in the DM Site (Templates).`);
             moveMonsterFeatures(who);
             characterSheetStarted = true;
             init();
@@ -89,7 +89,7 @@ function startSheet(tries = 0)
     //A template opened from the DM Site (sheet.html?template=<key>)
     if(isMonsterSheet(who) && who.startsWith("%"))
     {
-        say(`You're editing the ${parent.wholeChar?.[who]?.["charName"] ?? "monster"} template. Tokens put on the map from now on start from this sheet; ones already there keep their own.`);
+        say(`You're editing the ${parent.wholeChar?.[who]?.["charName"] ?? "monster"} template. New tokens with its picture start from this sheet; ones already on the map keep their own.`);
         moveMonsterFeatures(who);
     }
 

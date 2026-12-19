@@ -23,7 +23,7 @@
 
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter } from '../js/viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter, templateKey } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
 import { openSkillTreeManager } from './skillTreeManage.js';
 import { parseStatBlock, statBlockToPreset, statBlockToSheet, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink, dandwikiPageFromLink, dandwikiToParsed } from './statBlock.js';
@@ -66,6 +66,11 @@ function init()
             case "pre":
                 fiveButtons.push(button);
                 button.onclick = handlePreset;
+                break;
+
+            case "templates":
+                fiveButtons.push(button);
+                button.onclick = handleTemplates;
                 break;
             
             case "sum":
@@ -666,6 +671,7 @@ function handlePreset()
 {
     hideButtons();
     if(preOrSumm == undefined){preOrSumm = 0;}
+    moveMonsterPresets(); //Monsters (with a stat block) are templates now, not presets
     db = [window.top.parent.wholePre ?? {}, window.top.parent.wholeSummons ?? {}];
 
     for(let token of Object.keys(db[preOrSumm]))
@@ -684,7 +690,6 @@ function handlePreset()
         makeToken(entry);
         let currentDiv = document.getElementById(`${db[preOrSumm][token].id}-div`);
         let names = ["Edit", "Delete", "Upload"]; //Upload = put it on the map
-        if(preOrSumm == 0 && (entry.stats || entry.statBlock)){names.push("Sheet");} //A monster template: its character sheet
         let feilds = [];
 
         for(let i = 0; i < names.length; i++)
@@ -700,7 +705,6 @@ function handlePreset()
         feilds[0].onclick = addPreset;
         feilds[1].onclick = deletePreset;
         feilds[2].onclick = addToMap;
-        if(feilds[3]){feilds[3].onclick = openTemplateSheet;}
     }
     
     let addButton = document.createElement("button");
@@ -709,25 +713,6 @@ function handlePreset()
 
     if(preOrSumm == 1){addActions(makeSummonToggle(), addButton);}
     else{addActions(addButton);}
-}
-
-/**
- * Sheet on a monster template's row: opens its character sheet (sheet.html?template=<key>) in a
- * new tab, making it from the stat block first if it doesn't have one yet. Tokens put on the
- * map copy this sheet; each then keeps its own.
- */
-async function openTemplateSheet()
-{
-    let key = this.dataset.key;
-    let folder = "preset";
-    let entry = db[preOrSumm][key];
-    if(!entry?.stats && entry?.statBlock)
-    {
-        let stats = statBlockToSheet(entry.statBlock);
-        await setDoc(`${folder}/${key}/stats`, stats);
-        entry.stats = stats;
-    }
-    window.open(`sheet.html?template=${encodeURIComponent(key)}&campaign=${encodeURIComponent(campaign)}`, "_blank");
 }
 
 /**
@@ -803,8 +788,8 @@ function updatePreset()
 function addToMap()
 {
     let key = this.dataset.key;
-    let token = JSON.parse(JSON.stringify(db[preOrSumm][key])); //A copy, so the preset itself keeps its own id (and the token its own sheet)
-    if(!token.stats && token.statBlock){token.stats = statBlockToSheet(token.statBlock);} //An older template: its sheet from the stat block
+    let token = JSON.parse(JSON.stringify(db[preOrSumm][key])); //A copy, so the preset itself keeps its own id
+    delete token.stats; //Its sheet comes from the template linked to its picture (DM Site, Templates)
     let id = token.id ?? key;
     
     if(Object.keys(window.top.parent.wholeDB).includes(id))
@@ -819,6 +804,171 @@ function addToMap()
 
     token["id"] = id;
     setDoc(`currentMap/${id}`, token);
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Templates                                                                            *
+ *  A monster template (templates/<key>) is a character sheet linked to a token picture *
+ *  ("picture", e.g. "thug-"). Every token put on the map with that picture gets its own *
+ *  copy of the sheet (mapControler.js applyTemplates); editing or deleting the template *
+ *  never changes tokens already on the map. Import Token saves its monster as one.     *
+ * ------------------------------------------------------------------------------------ */
+
+/** The sheet page for a template, in a new tab. */
+function openTemplate(key)
+{
+    window.open(`sheet.html?template=${encodeURIComponent(key)}&campaign=${encodeURIComponent(campaign)}`, "_blank");
+}
+
+/** A template's name: its sheet's, else its picture's. */
+function templateName(t, key)
+{
+    return t?.stats?.name || toTitleCase(String(t?.picture ?? key).replace(/-$/, ""));
+}
+
+/**
+ * Monsters used to be saved as presets with a stat block (and a sheet). Moves each one to a
+ * template for its picture (unless that picture already has one) and takes it out of presets.
+ */
+function moveMonsterPresets()
+{
+    let presets = window.top.parent.wholePre ?? {};
+    let templates = window.top.parent.wholeTemplates ?? {};
+
+    for(let [key, preset] of Object.entries(presets))
+    {
+        if(!preset || typeof preset != "object" || (!preset.statBlock && !preset.stats) || !preset.name){continue;}
+        let tKey = templateKey(preset.name);
+        if(!templates[tKey])
+        {
+            let template = {picture: preset.name, stats: preset.stats ?? statBlockToSheet(preset.statBlock)};
+            if(preset.statBlock){template.statBlock = preset.statBlock;}
+            if(preset.title?.trim() && !template.stats.name){template.stats.name = preset.title.trim();}
+            templates[tKey] = template;
+            setDoc(`templates/${tKey}`, template);
+        }
+        delete presets[key];
+        deleteDoc(`preset/${key}`);
+    }
+}
+
+/**
+ * "Templates": every monster template with its picture, Edit (opens its sheet in a new tab)
+ * and Delete, and Create New (pick a picture; it opens a blank sheet for it).
+ */
+function handleTemplates()
+{
+    hideButtons();
+    moveMonsterPresets();
+    let templates = window.top.parent.wholeTemplates ?? {};
+    let images = window.top.parent.imgs?.["tokens"] ?? {};
+
+    let title = document.createElement("h3");
+    title.textContent = "Templates";
+    div.appendChild(title);
+    let help = document.createElement("p");
+    help.textContent = "Each template is a character sheet linked to a token picture. Every token put on the map with that picture gets its own copy of the sheet. Changing or deleting a template doesn't change tokens already on the map.";
+    div.appendChild(help);
+
+    let keys = Object.keys(templates).filter((k) => templates[k] && typeof templates[k] == "object")
+        .sort((a, b) => templateName(templates[a], a).localeCompare(templateName(templates[b], b)));
+    if(keys.length == 0)
+    {
+        let none = document.createElement("p");
+        none.textContent = "No templates yet. Create one, or import a monster with Import Token.";
+        div.appendChild(none);
+    }
+
+    for(let key of keys)
+    {
+        let t = templates[key];
+        let row = document.createElement("div");
+        row.id = `template-${key}`;
+        row.classList = "bg-oak-deep objectBorder tokenCard tokenRow templateRow";
+        let pic = document.createElement("img");
+        pic.src = images[t.picture] ?? "";
+        pic.alt = t.picture ?? "";
+        pic.classList = "templatePic";
+        pic.onerror = function () {this.style.visibility = "hidden";};
+        let label = document.createElement("span");
+        label.classList = "tokenId";
+        label.innerHTML = `${templateName(t, key)} <small>(picture: ${t.picture ?? "none"})</small>`;
+        let edit = makeRowButton("Edit", () => openTemplate(key));
+        let del = makeRowButton("Delete");
+        let timer;
+        del.onclick = () =>
+        {
+            if(!del.classList.contains("armed"))
+            {
+                del.classList.add("armed");
+                del.innerHTML = "Click again to delete";
+                clearTimeout(timer);
+                timer = setTimeout(() => {del.classList.remove("armed"); del.innerHTML = "Delete";}, 4000);
+                return;
+            }
+            clearTimeout(timer);
+            deleteDoc(`templates/${key}`);
+            delete templates[key];
+            row.remove();
+        };
+        row.append(pic, label, edit, del);
+        div.appendChild(row);
+    }
+
+    let create = document.createElement("button");
+    create.innerHTML = "Create New";
+    create.onclick = () => {resetState(); hideButtons(); drawNewTemplate();};
+    addActions(create);
+}
+
+/** Create New template: pick its token picture, then it opens a blank sheet for it. */
+function drawNewTemplate()
+{
+    let templates = window.top.parent.wholeTemplates ?? {};
+    let title = document.createElement("h3");
+    title.textContent = "New Template";
+    let help = document.createElement("p");
+    help.textContent = "Pick the token picture this template is for. Every token put on the map with that picture will get a copy of its sheet.";
+    let input = document.createElement("input");
+    input.type = "hidden";
+    input.id = "templatePicture";
+    let status = document.createElement("p");
+    status.id = "templateStatus";
+    let preview = document.createElement("img");
+    preview.classList = "templatePic";
+    preview.hidden = true;
+    let picker = makeImagePicker("templatePicture", "tokens", input, {preview: false, onPick: (key, src) =>
+    {
+        preview.src = src;
+        preview.hidden = false;
+        let taken = templates[templateKey(key)];
+        status.innerHTML = taken ? `<b>${templateName(taken, key)}</b> already uses this picture: Create opens it.` : "";
+    }});
+    picker.button.innerHTML = "Pick a picture &#9662;";
+
+    div.append(title, help, preview, picker.button, picker.panel, input, status);
+
+    let create = document.createElement("button");
+    create.innerHTML = "Create";
+    create.onclick = () =>
+    {
+        let picture = input.value;
+        if(!picture){status.textContent = "Pick a picture first."; return;}
+        let key = templateKey(picture);
+        if(!templates[key])
+        {
+            let template = {picture, stats: {name: toTitleCase(picture.replace(/-$/, "")), currentHp: "10", maxHp: "10", AC: "10"}};
+            templates[key] = template;
+            setDoc(`templates/${key}`, template);
+        }
+        openTemplate(key);
+        resetState();
+        handleTemplates();
+    };
+    let back = document.createElement("button");
+    back.innerHTML = "Back";
+    back.onclick = () => {resetState(); handleTemplates();};
+    addActions(create, back);
 }
 
 /**
@@ -1928,7 +2078,7 @@ function drawTokenCategories(showing, mode = "categorize")
 
 /** Names a saved map can't use: they're the campaign's own sections (or shared ones). */
 const RESERVED_MAP_NAMES = ["files", "logins", "campaignList", "activeCampaign", "campaigns", "players", "playerChar",
-    "currentMap", "currentTO", "preset", "lists", "display", "bubbles", "rulers", "customImages"];
+    "currentMap", "currentTO", "preset", "templates", "lists", "display", "bubbles", "rulers", "customImages"];
 
 /* ------------------------------------------------------------------------------------ *
  *  Campaigns                                                                           *
@@ -2156,18 +2306,23 @@ function handlePasteStatBlock()
                 }
             }
 
-            let token = statBlockToPreset(parsed, picture);
-            token.border = document.getElementById("statBorder")?.value || "red";
-            let list = window.top.parent.wholePre ?? {};
-            let base = camelKey(parsed.name, "monster");
-            let id = base;
-            for(let n = 1; list[id] != undefined; n++){id = `${base}${n}`;}
-
-            token.id = id;
-            await setDoc(`preset/${id}`, token);
+            //A template for its picture: every token put on the map with that picture gets a copy
+            let templates = window.top.parent.wholeTemplates ?? {};
+            let tKey = templateKey(picture);
+            let taken = templates[tKey];
+            if(taken && taken.statBlock?.name != parsed.name)
+            {
+                status(`The picture <b>${picture}</b> already has the template <b>${taken.stats?.name ?? tKey}</b>. Pick another picture under Token (or delete that template), then save again.`, true);
+                setSave(false);
+                return;
+            }
+            let stats = statBlockToSheet(parsed);
+            let template = JSON.parse(JSON.stringify({picture, stats, statBlock: parsed})); //(no undefined values: the database refuses them)
+            await setDoc(`templates/${tKey}`, template);
+            templates[tKey] = template;
             let folder = await saveMonsterFolder(parsed);
 
-            let notes = [`Saved <b>${parsed.name}</b> to Preset Tokens as <b>${id}</b> (HP ${token.maxHp}, AC ${token.AC}).`];
+            let notes = [`Saved <b>${parsed.name}</b> as a template for the picture <b>${picture}</b> (HP ${stats.maxHp}, AC ${stats.AC}). Every token you put on the map with that picture gets its sheet.`];
             if(pictureNote){notes.push(pictureNote);}
             notes.push(`Folder <b>${parsed.name}</b> ${folder.created ? "created" : "updated"}: ${folder.spells} spell${folder.spells == 1 ? "" : "s"}, ${folder.abilities} abilit${folder.abilities == 1 ? "y" : "ies"}.`);
             if(folder.missing.length > 0){notes.push(`Not in the spell list or on Open5e, so left out: ${folder.missing.join(", ")}.`);}

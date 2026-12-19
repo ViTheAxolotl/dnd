@@ -2647,6 +2647,12 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 /* The tools: tiles with an icon, a name and what they're for */
 #story .dmButtons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 #story .dmButtons .gridButton { width: 100%; margin: 0; }
+#story .dmButtons .dmTile:last-child:nth-child(odd) { grid-column: 1 / -1; } /*An odd tile out fills the row*/
+#story .templateRow { margin: 5px; position: relative; min-height: calc(12vh + 10px); padding-left: calc(12vh + 25px); }
+#story .templateRow .templatePic { position: absolute; left: 10px; top: 5px; width: 12vh; height: 12vh; object-fit: contain; }
+#story .templatePic:not(.templateRow .templatePic) { display: block; width: 12vh; height: 12vh; object-fit: contain; margin: 5px auto; }
+#story .templateRow small { opacity: .7; }
+#story .rowButton.armed { border-color: #c0392b; }
 #story .dmButtons .dmTile
 {
     display: grid;
