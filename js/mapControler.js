@@ -260,7 +260,7 @@ function init()
     let searchTimer;
     searchBar[0].oninput = () => {searchFromCard = false; if(document.getElementById("searchNote")){searchNote("");} clearTimeout(searchTimer); searchTimer = setTimeout(() => {handleSearch(); switchToMatch();}, 120);};
     searchBar[0].onchange = () => {clearTimeout(searchTimer); handleSearch();};
-    searchBar[0].onkeydown = (e) => {if(e.key == "Enter"){searchLookup();}}; //Not in the list: look it up on Open5e
+    searchBar[0].onkeydown = (e) => {if(e.key == "Enter"){e.preventDefault(); e.stopPropagation(); searchLookup();}}; //Not in the list: look it up on Open5e (and not the dice boxes' Enter-to-roll)
 
     for(let arrow of arrows)
     {
@@ -319,7 +319,7 @@ function setMainVaribles()
     actionBtn = document.getElementsByClassName("action");
     for(let aButton of actionBtn){aButton.onclick = handleShowActions;} //for each of the actions row
     rollDiceBtn = document.getElementById("rollDice").onclick = handleDiceRoll;
-    submitOnEnter(document.getElementById("rollDice").parentElement, document.getElementById("rollDice")); //Enter in the dice boxes rolls
+    submitOnEnter(document.getElementById("rollDice").parentElement, () => document.activeElement?.closest("#diceRoller") ? document.getElementById("rollDice") : null); //Enter in the dice boxes rolls (only those: the search, HP and other boxes in this panel don't)
     document.getElementById("quickAction").onclick = handleQuickAction;
 
     if(window.player != "Vi") //If player isn't me
