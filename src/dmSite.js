@@ -1720,64 +1720,57 @@ function handleQuest()
 }
 
 /**
- * Development helper: copies the "Okami" character to create four test players.
+ * "Generate": downloads spells.json and actions.json, the site's spell and ability lists with
+ * every player's favourites merged in (to update the site's files with).
  */
 function handleGenerate()
 {
     hideButtons();
-    handleDone();
     backupFavorites();
+    setTimeout(handleDone, 2500); //After both downloads have started
 }
 
 /**
- * Merges every player's favourite spells and actions into the site's spell and action
- * lists and downloads them as spells.json and actions.json (to update src/).
+ * Merges every player's favourite spells and actions into copies of the site's spell and action
+ * lists and downloads them as spells.json and actions.json. A favourite under a tag the list
+ * doesn't have goes under Misc. Players with no favourites (or a broken entry) are skipped.
  */
 function backupFavorites()
 {
-    let classes = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard", "Infused Abilities"];
+    let top = window.top.parent;
+    let spells = JSON.parse(JSON.stringify(top.wholeSpells ?? {}));
+    let actions = JSON.parse(JSON.stringify(top.wholeActions ?? {}));
+    let real = (list) => Object.entries(list && typeof list == "object" ? list : {}).filter(([name, entry]) => name != "hold" && entry && typeof entry == "object");
 
-    for(let player of Object.keys(window.top.parent.wholeChar))
+    for(let player of Object.values(top.wholeChar ?? {}))
     {
-        let favoriteSpells = window.top.parent.wholeChar[player]["favorites"]["spells"];
-        let favoriteActions = window.top.parent.wholeChar[player]["favorites"]["actions"];
+        let favorites = player?.["favorites"];
+        if(!favorites || typeof favorites != "object"){continue;}
 
-        for(let spellLv of Object.keys(favoriteSpells))
+        for(let [level, list] of real(favorites["spells"]))
         {
-            for(let spell of Object.keys(favoriteSpells[spellLv]))
-            {
-                if(spell != "hold"){window.top.parent.wholeSpells[spellLv][spell] = favoriteSpells[spellLv][spell]};
-            }
+            for(let [name, spell] of real(list)){(spells[level] ??= {})[name] = spell;}
         }
 
-        for(let tag of Object.keys(favoriteActions))
+        for(let [tag, list] of real(favorites["actions"]))
         {
-            for(let action of Object.keys(favoriteActions[tag]))
-            {
-                if(action != "hold")
-                {
-                    if(!classes.includes(tag))
-                    {
-                        window.top.parent.wholeActions["Misc"][action] = favoriteActions[tag][action];
-                    }
-    
-                    else{window.top.parent.wholeActions[tag][action] = favoriteActions[tag][action];}
-                }
-            }
+            let to = actions[tag] && tag != "hold" ? tag : "Misc";
+            for(let [name, action] of real(list)){(actions[to] ??= {})[name] = action;}
         }
     }
 
-    let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(window.top.parent.wholeSpells));
-    let dlAnchorElem = document.createElement('a');
-    dlAnchorElem.setAttribute("href",     dataStr     );
-    dlAnchorElem.setAttribute("download", "spells.json");
-    dlAnchorElem.click();
+    let download = (data, name) =>
+    {
+        let url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: "application/json"}));
+        let link = Object.assign(document.createElement("a"), {href: url, download: name});
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
 
-    dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(window.top.parent.wholeActions));
-    dlAnchorElem = document.createElement('a');
-    dlAnchorElem.setAttribute("href",     dataStr     );
-    dlAnchorElem.setAttribute("download", "actions.json");
-    dlAnchorElem.click();
+    download(spells, "spells.json");
+    setTimeout(() => download(actions, "actions.json"), 600); //(Two at once can be blocked)
 }
 
 /**

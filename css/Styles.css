@@ -3435,3 +3435,15 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 #searchCreate { width: 100%; margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid rgba(201,162,74,.45); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #searchCreate p { margin: 0; font-size: .9rem; opacity: .85; text-align: center; }
 #searchCreate .gridButton { min-width: 12em; max-width: 20em; }
+
+/* Enlarged token view: an uploaded picture sits inside the ring like the site's own token art
+   (59/73 of the ring's size, 7/73 in from the top), not stretched across the whole ring */
+body:not(.embedded) #cover #viewToken.customImg
+{
+    width: calc(min(260px, 70vw) * 59 / 73);
+    height: calc(min(260px, 70vw) * 59 / 73);
+    max-width: none;
+    margin-top: calc(min(260px, 70vw) * 7 / 73);
+    object-fit: cover;
+    border-radius: 50%;
+}

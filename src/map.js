@@ -557,10 +557,7 @@ function addCharacter(character, update)
         if (this.naturalWidth !== 73 || this.naturalHeight !== 73) 
         {
             this.classList.add("customImg");
-            
-            // Force non-standard uploads to scale down safely to the grid cell bounds
-            this.style.setProperty("borderRadius", "50%");
-            this.style.setProperty("objectFit", "cover");
+            fitInRing(this, char[1]);
         }
     };
     
@@ -739,12 +736,29 @@ function addCharacter(character, update)
     for(let copy of pendingDupCopies){div.appendChild(copy);}
     pendingDupCopies = [];
 
-    if(char[0].classList.contains("customImg")) //Center
-    {
-        let offset = (parseFloat(char[1].offsetWidth) / 2) - (parseFloat(char[0].offsetWidth) / 2);
-        char[0].style.top = `${parseFloat(char[0].style.top.replace("px", "")) + offset}px`;
-        char[0].style.left = `${parseFloat(char[0].style.left.replace("px", "")) + offset}px`;
-    }
+}
+
+/**
+ * An uploaded picture (not a 73px token) sits inside its ring the way the site's own token art
+ * does: a circle 59/73 of the ring's size, 7/73 in from its top-left corner (the ring's own
+ * picture fills the rest). It runs once the picture has loaded, after the token is placed (and
+ * stretched, for Large / Exp tokens).
+ */
+const RING_INSET = 7 / 73;
+function fitInRing(picture, ring, tries = 0)
+{
+    let width = ring.offsetWidth, height = ring.offsetHeight;
+    if((!width || !height || !ring.isConnected) && tries < 20){requestAnimationFrame(() => fitInRing(picture, ring, tries + 1)); return;} //Not on the page yet
+    if(!width || !height){return;}
+    let left = parseFloat(ring.style.left) || 0, top = parseFloat(ring.style.top) || 0;
+    picture.style.width = `${width * (1 - 2 * RING_INSET)}px`;
+    picture.style.height = `${height * (1 - 2 * RING_INSET)}px`;
+    picture.style.maxWidth = "none";
+    picture.style.maxHeight = "none";
+    picture.style.left = `${left + width * RING_INSET}px`;
+    picture.style.top = `${top + height * RING_INSET}px`;
+    picture.style.objectFit = "cover";
+    picture.style.borderRadius = "50%";
 }
 
 /**
