@@ -1608,6 +1608,9 @@ iframe.contentWindow.addEventListener("mouseup", () =>
  */
 export function setMode(auth)
 {
+    //No character yet (signed out, or one that hasn't been made): writing would make a stray
+    //playerChar/null entry
+    if(!window.player || window.player == "null" || window.player == "undefined"){return;}
     setDoc(`playerChar/${window.player}/mode`, "waiting");
     
     modeRef = dbRef(`playerChar/${window.player}/mode`);

@@ -4090,7 +4090,7 @@ function displayInteractive()
 function displaySelect()
 {
     this.onclick = useAbility;
-    setDoc(`playerChar/${window.player}/mode`, "using");
+    if(window.player && window.player != "null"){setDoc(`playerChar/${window.player}/mode`, "using");}
     let otherCast = document.createElement("button");
     otherCast.classList = this.classList;
     otherCast.innerHTML = this.innerHTML;
@@ -4120,7 +4120,7 @@ function useAbility()
     {
         if(!canAct()){return;} //Unconscious from drinking (the Drunk Campaign)
         this.onclick = displaySelect;
-        setDoc(`playerChar/${window.player}/mode`, "waiting");
+        if(window.player && window.player != "null"){setDoc(`playerChar/${window.player}/mode`, "waiting");}
         handleUseAction(targets);
         actionDone(); //The Drunk Campaign: every 5th action is a drunk check
         emptyCards();

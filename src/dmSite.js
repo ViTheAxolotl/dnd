@@ -1726,8 +1726,28 @@ function handleQuest()
 function handleGenerate()
 {
     hideButtons();
+    removeBrokenPlayers();
     backupFavorites();
     setTimeout(handleDone, 2500); //After both downloads have started
+}
+
+/**
+ * Deletes player entries that aren't real players: named "null" or "undefined" (written by
+ * code that saved something before it knew who the player was, e.g. {mode: "waiting"}), or
+ * with nothing in them. Real players are left alone, favourites or not.
+ */
+function removeBrokenPlayers()
+{
+    let players = window.top.parent.wholeChar ?? {};
+
+    for(let [key, value] of Object.entries(players))
+    {
+        if(key == "null" || key == "undefined" || !value || typeof value != "object")
+        {
+            deleteDoc(`playerChar/${key}`);
+            delete players[key];
+        }
+    }
 }
 
 /**
