@@ -2534,6 +2534,15 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 .popupSpellEditor details { margin: 0 0 12px; }
 .popupSpellEditor summary { cursor: pointer; color: #e6c77e; margin-bottom: 8px; }
 #sePaste { width: 100%; min-height: 140px; padding: 8px; resize: vertical; }
+.popupSpellEditor .seSearchRow { display: flex; gap: 8px; }
+.popupSpellEditor .seSearchRow input { flex: 1; min-width: 0; padding: 6px 8px; }
+.popupSpellEditor .seSearchRow button { width: auto; padding: 6px 18px; margin: 0; }
+.popupSpellEditor .seSearchNote { font-size: .85rem; opacity: .75; margin: 6px 0; text-indent: 0; max-width: none; }
+.popupSpellEditor .seSearchNote.error { color: #ff8a80; opacity: 1; }
+#seResults { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+#seResults .seResult { display: flex; justify-content: space-between; gap: 10px; text-align: left; width: 100%; margin: 0; padding: 6px 10px; background: rgba(0, 0, 0, .25); color: var(--parchment, #f1e4c3); border: 1px solid rgba(230, 199, 126, .25); border-radius: 6px; cursor: pointer; }
+#seResults .seResult span { opacity: .7; font-size: .85rem; white-space: nowrap; }
+#seResults .seResult:hover, #seResults .seResult.picked { border-color: #e6c77e; background: rgba(230, 199, 126, .12); }
 #seForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
 #seForm .seField { display: flex; flex-direction: column; gap: 3px; margin: 0; }
 #seForm .seField input, #seForm .seField select { width: 100%; padding: 5px; }

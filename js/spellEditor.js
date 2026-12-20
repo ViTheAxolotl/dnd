@@ -12,6 +12,9 @@
  *     onSave  async (values, ticked) => message. values = the entry plus level / tag; ticked = {id: true/false}.
  *             Throw an Error to show a problem instead.
  *
+ *   Spells also get "Search spells online": the Worker (SPELL_SERVICE /spellsearch, /spelltext) searches
+ *   dnd2024.wikidot.com, Open5e and D&D Wiki, and the one picked fills the boxes.
+ *
  *   The popup only closes with its Close button (a click outside or Esc would lose what was typed).
  *
  *   shareSpell(spell) / shareAbility(ability): save to the Worker's list, so both sites have it.
@@ -64,7 +67,13 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
     boxes += field("Description (with roll codes like {@damage 2d6} or {@save 3d8})", `<textarea id="seDesc"></textarea>`, true);
 
     let popup = showPopup({boxClass: "popupSpellEditor", title: title || (entry?.description ? `Edit ${entry.name ?? thing}` : `New ${thing}`), dismissValue: null, stayOpen: true, buttons: [{label: "Close", value: null}], html:
-        `<details class="sePasteArea"${entry?.description ? "" : " open"}>
+        `${isSpell ? `<details class="seSearchArea"${entry?.description ? "" : " open"}>
+            <summary>Search spells online</summary>
+            <div class="seSearchRow"><input id="seSearch" placeholder="Spell name, e.g. Astral Flood" autocomplete="off"><button id="seSearchBtn" class="gridButton">Search</button></div>
+            <p class="seSearchNote">Searches the D&amp;D 2024 Wiki (dnd2024.wikidot.com), Open5e and D&amp;D Wiki homebrew. Pick one to fill the boxes.</p>
+            <div id="seResults"></div>
+        </details>` : ""}
+        <details class="sePasteArea"${entry?.description || isSpell ? "" : " open"}>
             <summary>Paste ${isSpell ? "a spell" : "an ability"} to fill the boxes</summary>
             <textarea id="sePaste" placeholder="Paste the whole ${thing} here, starting from its name…"></textarea>
             <div class="popupButtons"><button id="seSort" class="gridButton">Sort it</button></div>
@@ -102,10 +111,13 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
 
     fill(entry, group);
 
-    $("seSort").onclick = () =>
+    //Sorts pasted (or found) text into the boxes. Returns false if it couldn't.
+    let sortText = (text, from = "") =>
     {
-        let parsed = isSpell ? parseSpellText($("sePaste").value) : parseAbilityText($("sePaste").value);
-        if(!parsed.name || !parsed.description){status(`Couldn't find a name and description. Paste the whole ${thing}, starting from its name.`, true); return;}
+        let parsed = isSpell ? parseSpellText(text) : parseAbilityText(text);
+        if(!parsed.description){status(`Couldn't find the ${thing}'s text. Paste the whole ${thing}, starting from its name.`, true); return false;}
+        let noName = !parsed.name;
+        if(noName){parsed.name = $("seName").value;} //(Copied from below its name: keep whatever's in the Name box)
 
         let keepGroup = isSpell ? (parsed.level === "" ? $("seLevel").value : parsed.level) : (parsed.tag || $("seTag").value);
         fill(parsed, keepGroup);
@@ -117,8 +129,75 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
             for(let [key, label] of [["castTime", "casting time"], ["range", "range"], ["components", "components"], ["duration", "duration"]]){if(!parsed[key]){missing.push(label);}}
         }
         else if(!parsed.tag){missing.push("tag");}
-        status(missing.length ? `Sorted. Couldn't find the ${missing.join(", ")}: fill ${missing.length == 1 ? "it" : "those"} in.` : "Sorted. Check the boxes, then save.", missing.length > 0);
+        if(noName && !parsed.name){missing.unshift("name");}
+        let done = from ? `Loaded from ${from}.` : "Sorted.";
+        status(missing.length ? `${done} Couldn't find the ${missing.join(", ")}: fill ${missing.length == 1 ? "it" : "those"} in.` : `${done} Check the boxes, then save.`, missing.length > 0);
+        return true;
     };
+
+    $("seSort").onclick = () => {sortText($("sePaste").value);};
+
+    //Search spells online (the Worker searches the three sites and sends back the chosen one)
+    if(isSpell)
+    {
+        let results = $("seResults");
+        let search = async () =>
+        {
+            let q = $("seSearch").value.trim();
+            if(q.length < 2){results.innerHTML = `<p class="seSearchNote">Type at least 2 letters.</p>`; return;}
+            $("seSearchBtn").disabled = true;
+            results.innerHTML = `<p class="seSearchNote">Searching…</p>`;
+            try
+            {
+                let response = await fetch(`${SPELL_SERVICE}/spellsearch?q=${encodeURIComponent(q)}`);
+                let data = await response.json().catch(() => ({}));
+                if(!response.ok){throw new Error(/WorldAnvil/.test(data.error ?? "") ? "the Worker (statblock-worker.js) hasn't been updated with spell search yet" : data.error ?? `the Worker answered ${response.status}`);}
+                results.innerHTML = "";
+                for(let r of data.results ?? [])
+                {
+                    let button = doc.createElement("button");
+                    button.type = "button";
+                    button.className = "seResult";
+                    let level = r.level === "" ? "" : r.level == "0" ? "Cantrip" : `Level ${r.level}`;
+                    button.innerHTML = `<b>${escape(r.name)}</b> <span>${[level, escape(r.book)].filter(Boolean).join(" · ")}</span>`;
+                    button.onclick = () => load(r, button);
+                    results.appendChild(button);
+                }
+                if(!(data.results ?? []).length){results.innerHTML = `<p class="seSearchNote">Nothing found for "${escape(q)}".</p>`;}
+                for(let problem of data.errors ?? []){results.insertAdjacentHTML("beforeend", `<p class="seSearchNote error">${escape(problem)}</p>`);}
+            }
+            catch(error){results.innerHTML = `<p class="seSearchNote error">Couldn't search: ${escape(error.message)}</p>`;}
+            finally{$("seSearchBtn").disabled = false;}
+        };
+
+        let load = async (r, button) =>
+        {
+            for(let b of results.querySelectorAll(".seResult")){b.classList.toggle("picked", b == button);}
+            status(`Loading ${r.name}…`);
+            try
+            {
+                let response = await fetch(`${SPELL_SERVICE}/spelltext?source=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.id)}`);
+                let data = await response.json().catch(() => ({}));
+                if(!response.ok){throw new Error(data.error ?? `the Worker answered ${response.status}`);}
+                let from = r.book || r.source;
+                if(data.spell) //Open5e: already in the sites' format
+                {
+                    fill(data.spell, data.spell.level);
+                    status(`Loaded from ${from}. Check the boxes, then save.`);
+                }
+                else
+                {
+                    $("sePaste").value = data.text; //Also in the paste box, to change and sort again
+                    sortText(data.text, from);
+                }
+                $("seForm").scrollIntoView({behavior: "smooth", block: "start"});
+            }
+            catch(error){status(`Couldn't load ${r.name}: ${error.message}`, true);}
+        };
+
+        $("seSearchBtn").onclick = search;
+        $("seSearch").addEventListener("keydown", (e) => {if(e.key == "Enter"){e.preventDefault(); search();}});
+    }
 
     $("seSave").onclick = async () =>
     {

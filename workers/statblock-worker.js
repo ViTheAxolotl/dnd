@@ -33,6 +33,14 @@
  *   POST /ability {ability} -> saves an ability made in the editor ({name, level: its tag, description}),
  *                            replacing one with the same name. Only from the sites' own pages.
  *   GET /abilities        -> every ability added so far: {"<Class or Misc>": {"<Name>": ability}}
+ *
+ * Spell search for the spell editor (both sites), across three sites:
+ *   GET /spellsearch?q=astral -> {"results": [{source, id, name, level, book}], "errors": [...]}
+ *        source "wikidot" (dnd2024.wikidot.com, 2024 rules and D&D Beyond drops), "open5e" (SRD and
+ *        third-party books) or "dandwiki" (D&D Wiki homebrew)
+ *   GET /spelltext?source=wikidot&id=astral-flood
+ *        -> {"name", "url", "text"}: the spell as text lines, the same as copying it off the page
+ *           (the editor sorts it with spellText.js), or for Open5e {"name", "url", "spell"} ready to use
  *   GET /ability?name=Rage&class=Barbarian
  *                         -> {"tag": "Barbarian", "ability": {...}, "added": true}: a class feature
  *                            (that class first, then the others) or else a feat (filed under Misc).
@@ -737,6 +745,179 @@ async function handleSaveAbility(request, env)
     return reply(request, 200, {tag: ability.level, ability, added: true});
 }
 
+/* ------------------------------------------------------------------------------------ *
+ *  Spell search: dnd2024.wikidot.com, Open5e and D&D Wiki                               *
+ * ------------------------------------------------------------------------------------ */
+
+const WIKIDOT = "https://dnd2024.wikidot.com";
+const WIKIDOT_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; axol-apps spell search)", "Accept": "text/html"};
+const SPELL_PAGE = /\s*\(5e Spell\)$/i;
+let wikidotList = null; //[{id, name, level}], kept while this Worker stays warm
+
+/** Every spell on dnd2024.wikidot.com, from its All Spells page (one tab per level). */
+async function wikidotSpells()
+{
+    if(wikidotList){return wikidotList;}
+    let page = await fetch(`${WIKIDOT}/spell:all`, {headers: WIKIDOT_HEADERS, cf: {cacheTtl: 86400, cacheEverything: true}});
+    if(!page.ok){throw new Error(`dnd2024.wikidot.com answered ${page.status}`);}
+    let html = await page.text();
+    let list = [];
+    let seen = new Set();
+    let tabs = html.split(/<div id="wiki-tab-0-(\d+)"/);
+    for(let k = 1; k < tabs.length; k += 2)
+    {
+        let level = String(parseInt(tabs[k]));
+        for(let m of tabs[k + 1].matchAll(/<td><a href="\/spell:([a-z0-9-]+)">([^<]+)<\/a><\/td>/g))
+        {
+            if(seen.has(m[1])){continue;}
+            seen.add(m[1]);
+            list.push({id: m[1], name: decodeEntities(m[2]).trim(), level});
+        }
+    }
+    if(list.length == 0){throw new Error("couldn't read dnd2024.wikidot.com's spell list");}
+    wikidotList = list;
+    return list;
+}
+
+/** How well a name matches the search: 0 the same, 1 starts with it, 2 has a word starting with it, 3 contains it, null not at all. */
+function searchRank(name, target)
+{
+    let n = String(name ?? "").toLowerCase();
+    if(n == target){return 0;}
+    if(n.startsWith(target)){return 1;}
+    if(n.split(/[\s/'(-]+/).some((w) => w.startsWith(target))){return 2;}
+    return n.includes(target) ? 3 : null;
+}
+
+async function handleSpellSearch(request, params)
+{
+    let q = (params.get("q") ?? "").replace(/\s+/g, " ").trim();
+    if(q.length < 2 || q.length > 60){return reply(request, 400, {error: "Type 2 to 60 letters to search for."});}
+    let target = q.toLowerCase();
+
+    let fromWikidot = wikidotSpells().then((list) => list.filter((s) => searchRank(s.name, target) !== null)
+        .map((s) => ({source: "wikidot", id: s.id, name: s.name, level: s.level, book: "D&D 2024 Wiki"})));
+
+    let fromOpen5e = fetch(`${OPEN5E_SPELLS}?name__icontains=${encodeURIComponent(q)}&limit=40&fields=key,name,level,document`, {cf: {cacheTtl: 86400, cacheEverything: true}})
+        .then(async (response) =>
+        {
+            if(!response.ok){throw new Error(`Open5e answered ${response.status}`);}
+            return ((await response.json())?.results ?? []).map((s) => ({source: "open5e", id: s.key, name: s.name, level: String(s.level ?? ""), book: s.document?.name ?? "Open5e"}));
+        });
+
+    let fromWiki = fetch(`${DANDWIKI}/w/index.php?search=${encodeURIComponent(`${q} 5e spell`)}&title=Special%3ASearch&fulltext=1&ns0=1&limit=60`,
+        {headers: DANDWIKI_HEADERS, cf: {cacheTtl: 3600, cacheEverything: true}})
+        .then(async (response) =>
+        {
+            if(!response.ok){throw new Error(`D&D Wiki answered ${response.status}`);}
+            let html = await response.text();
+            let found = [];
+            for(let m of html.matchAll(/class="mw-search-result-heading"><a href="\/wiki\/([^"]+)"[^>]*title="([^"]+)"/g))
+            {
+                let title = decodeEntities(m[2]);
+                if(SPELL_PAGE.test(title) && !found.some((f) => f.id == decodeURIComponent(m[1]))){found.push({source: "dandwiki", id: decodeURIComponent(m[1]), name: title.replace(SPELL_PAGE, ""), level: "", book: "D&D Wiki homebrew"});}
+            }
+            return found.filter((s) => searchRank(s.name, target) !== null);
+        });
+
+    let names = {wikidot: "dnd2024.wikidot.com", open5e: "Open5e", dandwiki: "D&D Wiki"};
+    let settled = await Promise.allSettled([fromWikidot, fromOpen5e, fromWiki]);
+    let results = [];
+    let errors = [];
+    settled.forEach((r, k) =>
+    {
+        let source = ["wikidot", "open5e", "dandwiki"][k];
+        if(r.status == "fulfilled"){results.push(...r.value);}
+        else{errors.push(`Couldn't search ${names[source]}: ${r.reason?.message ?? r.reason}`);}
+    });
+
+    //Best name matches first; for the same match, the 2024 wiki, then Open5e, then D&D Wiki
+    let order = {wikidot: 0, open5e: 1, dandwiki: 2};
+    results = results.map((r, k) => ({...r, k})).sort((a, b) => searchRank(a.name, target) - searchRank(b.name, target) || order[a.source] - order[b.source] || a.k - b.k)
+        .slice(0, 40).map(({k, ...r}) => r);
+    return reply(request, 200, {results, errors});
+}
+
+/** An article's HTML -> text lines, the same as copying it: paragraphs keep a blank line between them, table cells a tab. */
+function articleText(html)
+{
+    let text = html.replace(/<!--[\s\S]*?-->/g, "");
+    for(let tag of SKIP_TAGS){text = text.replace(new RegExp(`<${tag}\\b[\\s\\S]*?<\\/${tag}\\s*>`, "gi"), " ");}
+    text = text
+        .replace(/<tr\b[\s\S]*?<\/tr\s*>/gi, (row) => row.replace(/\s*\n\s*/g, " ")) //A table row stays one line
+        .replace(/<\/t[dh]\s*>/gi, "\u0002")
+        .replace(/<\/p\s*>/gi, "</p>\n\u0001\n")
+        .replace(new RegExp(`<\\/?(?:${BLOCK_TAGS})\\b[^>]*>`, "gi"), "\n")
+        .replace(/<[^>]*>/g, "");
+    text = decodeEntities(text);
+    let lines = [];
+    for(let raw of text.split("\n"))
+    {
+        let line = raw.replace(/[ \r\u00a0]+/g, " ").replace(/\s*\u0002\s*/g, "\t").replace(/\t+$/, "").trim();
+        if(line == "\u0001"){if(lines.length && lines[lines.length - 1] != ""){lines.push("");} continue;}
+        line = line.replace(/\u0001/g, "").trim();
+        if(line){lines.push(line);}
+    }
+    while(lines.length && lines[lines.length - 1] == ""){lines.pop();}
+    return lines.join("\n");
+}
+
+async function handleSpellText(request, params)
+{
+    let source = params.get("source");
+    let id = (params.get("id") ?? "").trim();
+
+    if(source == "wikidot")
+    {
+        if(!/^[a-z0-9-]{1,80}$/.test(id)){return reply(request, 400, {error: "That isn't a dnd2024.wikidot.com spell."});}
+        let url = `${WIKIDOT}/spell:${id}`;
+        let page;
+        try{page = await fetch(url, {headers: WIKIDOT_HEADERS, cf: {cacheTtl: 3600, cacheEverything: true}});}
+        catch(error){return reply(request, 502, {error: `Couldn't reach dnd2024.wikidot.com: ${error.message}`});}
+        if(!page.ok){return reply(request, page.status == 404 ? 404 : 502, {error: `dnd2024.wikidot.com answered ${page.status}.`});}
+        let html = await page.text();
+        let start = html.indexOf('<div id="page-content"');
+        if(start < 0){return reply(request, 404, {error: "That page has no spell on it."});}
+        let end = ["page-info-break", "page-tags", "page-options-bottom"].map((m) => html.indexOf(m, start)).filter((n) => n > 0).sort((a, b) => a - b)[0];
+        let name = decodeEntities((html.match(/<div[^>]*class="page-title[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? html.match(/<title>([^<]*?)(?:\s*-\s*[^<-]*)?<\/title>/)?.[1] ?? id).replace(/<[^>]+>/g, "").trim());
+        return reply(request, 200, {name, url, text: `${name}\n${articleText(html.slice(start, end))}`});
+    }
+
+    if(source == "dandwiki")
+    {
+        let name = id.replace(/ /g, "_");
+        if(!name || name.length > 200 || /[<>\[\]{}|#\n]/.test(name) || !/\(5e_Spell\)$/i.test(name)){return reply(request, 400, {error: "That isn't a D&D Wiki spell page."});}
+        let url = `${DANDWIKI}/wiki/${encodeURIComponent(name).replace(/%2F/g, "/").replace(/%3A/g, ":")}`;
+        let page;
+        try{page = await fetch(url, {headers: DANDWIKI_HEADERS, cf: {cacheTtl: 3600, cacheEverything: true}});}
+        catch(error){return reply(request, 502, {error: `Couldn't reach D&D Wiki: ${error.message}`});}
+        if(!page.ok){return reply(request, page.status == 404 ? 404 : 502, {error: `D&D Wiki answered ${page.status}.`});}
+        let html = await page.text();
+        let start = html.indexOf('<div class="mw-parser-output">');
+        if(start < 0){return reply(request, 404, {error: "That D&D Wiki page has no article on it."});}
+        let end = html.indexOf("<!-- \nNewPP limit report", start);
+        if(end < 0){end = html.indexOf('<div class="printfooter"', start);}
+        let lines = articleText(html.slice(start, end < 0 ? undefined : end)).split("\n")
+            .filter((l) => !/^(back to main page|<vote\b|jump to (navigation|search))/i.test(l));
+        let title = name.replace(/_/g, " ").replace(SPELL_PAGE, "");
+        if(lines[0]?.trim() == title){lines.shift();} //The article starts with the name again
+        return reply(request, 200, {name: title, url, text: [title, ...lines].join("\n")});
+    }
+
+    if(source == "open5e")
+    {
+        if(!/^[A-Za-z0-9_.-]{1,120}$/.test(id)){return reply(request, 400, {error: "That isn't an Open5e spell."});}
+        let response;
+        try{response = await fetch(`${OPEN5E_SPELLS}${encodeURIComponent(id)}/`, {cf: {cacheTtl: 86400, cacheEverything: true}});}
+        catch(error){return reply(request, 502, {error: `Couldn't reach Open5e: ${error.message}`});}
+        if(!response.ok){return reply(request, response.status == 404 ? 404 : 502, {error: `Open5e answered ${response.status}.`});}
+        let s = await response.json();
+        return reply(request, 200, {name: s.name, url: `https://open5e.com/spells/${encodeURIComponent(id)}`, spell: toSiteSpell(s)});
+    }
+
+    return reply(request, 400, {error: "Give source=wikidot, open5e or dandwiki."});
+}
+
 export default {
     async fetch(request, env)
     {
@@ -752,6 +933,8 @@ export default {
         if(url.pathname == "/image"){return handleImage(request, url.searchParams);}
         if(url.pathname == "/ability"){return handleAbility(request, env, url.searchParams);}
         if(url.pathname == "/dandwiki/search"){return handleDandwikiSearch(request, url.searchParams);}
+        if(url.pathname == "/spellsearch"){return handleSpellSearch(request, url.searchParams);}
+        if(url.pathname == "/spelltext"){return handleSpellText(request, url.searchParams);}
         if(url.pathname == "/dandwiki"){return handleDandwiki(request, url.searchParams);}
 
         let id = blockId(url.searchParams);
