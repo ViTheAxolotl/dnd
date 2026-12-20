@@ -41,6 +41,14 @@
  *   GET /spelltext?source=wikidot&id=astral-flood
  *        -> {"name", "url", "text"}: the spell as text lines, the same as copying it off the page
  *           (the editor sorts it with spellText.js), or for Open5e {"name", "url", "spell"} ready to use
+ *
+ * Ability search for the ability editor (class features, subclass features and feats), same sites:
+ *   GET /abilitysearch?q=action -> {"results": [{source, id, name, kind, book}], "errors": [...]}
+ *        kind: "feature" (a class feature, book says the class), "feat", or "subclass" (its features
+ *        come back as a list to pick from)
+ *   GET /abilitytext?source=wikidot&id=fighter:main%23Action%20Surge
+ *        -> {"name", "url", "text"} to sort, or {"name", "url", "features": [{name, text}]} for a subclass,
+ *           or for Open5e {"name", "url", "ability": {name, description}, "tag"} ready to use
  *   GET /ability?name=Rage&class=Barbarian
  *                         -> {"tag": "Barbarian", "ability": {...}, "added": true}: a class feature
  *                            (that class first, then the others) or else a feat (filed under Misc).
@@ -879,6 +887,7 @@ async function handleSpellText(request, params)
         let start = html.indexOf('<div id="page-content"');
         if(start < 0){return reply(request, 404, {error: "That page has no spell on it."});}
         let end = ["page-info-break", "page-tags", "page-options-bottom"].map((m) => html.indexOf(m, start)).filter((n) => n > 0).sort((a, b) => a - b)[0];
+        if(end){end = html.lastIndexOf("<", end);}
         let name = decodeEntities((html.match(/<div[^>]*class="page-title[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? html.match(/<title>([^<]*?)(?:\s*-\s*[^<-]*)?<\/title>/)?.[1] ?? id).replace(/<[^>]+>/g, "").trim());
         return reply(request, 200, {name, url, text: `${name}\n${articleText(html.slice(start, end))}`});
     }
@@ -918,6 +927,249 @@ async function handleSpellText(request, params)
     return reply(request, 400, {error: "Give source=wikidot, open5e or dandwiki."});
 }
 
+/* ------------------------------------------------------------------------------------ *
+ *  Ability search: class features, subclasses and feats                                 *
+ * ------------------------------------------------------------------------------------ */
+
+const WIKIDOT_CLASSES = ["artificer", "barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"];
+const OPEN5E_CLASSES_2024 = "https://api.open5e.com/v2/classes/?document__key=srd-2024&limit=100";
+const FEAT_PAGE = /\s*\(5e Feat\)$/i;
+let wikidotAbilityList = null; //[{id, name, kind, book}]
+
+/** A wikidot page's article: from page-content to the page's info line. */
+function wikidotArticle(html)
+{
+    let start = html.indexOf('<div id="page-content"');
+    if(start < 0){return "";}
+    let end = ["page-info-break", "page-tags", "page-options-bottom"].map((m) => html.indexOf(m, start)).filter((n) => n > 0).sort((a, b) => a - b)[0];
+    if(end){end = html.lastIndexOf("<", end);} //(The marker is inside a tag: cut before the tag)
+    return html.slice(start, end);
+}
+
+/** A class or subclass page's features: every "Level 3: Improved Critical" heading and the text under it. */
+function wikidotFeatures(html)
+{
+    let article = wikidotArticle(html);
+    let parts = article.split(/(<h[1-4][^>]*>[\s\S]*?<\/h[1-4]>)/i);
+    let features = [];
+    for(let k = 1; k < parts.length; k += 2)
+    {
+        let heading = decodeEntities(parts[k].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+        let m = heading.match(/^level\s*(\d+)\s*:\s*(.+)$/i);
+        if(!m || /\bsubclass\b|ability score improvement/i.test(m[2])){continue;}
+        features.push({name: m[2].trim(), level: m[1], html: parts[k + 1]});
+    }
+    return features;
+}
+
+async function wikidotPage(path)
+{
+    let page = await fetch(`${WIKIDOT}/${path}`, {headers: WIKIDOT_HEADERS, cf: {cacheTtl: 86400, cacheEverything: true}});
+    if(!page.ok){throw new Error(`dnd2024.wikidot.com answered ${page.status} for ${path}`);}
+    return page.text();
+}
+
+/** Every feat, class feature and subclass on dnd2024.wikidot.com (the feats page and the 13 class pages). */
+async function wikidotAbilities()
+{
+    if(wikidotAbilityList){return wikidotAbilityList;}
+    let list = [];
+    let feats = await wikidotPage("feat:all");
+    let tabNames = [...feats.matchAll(/<li[^>]*><a href="javascript:;"><em>([^<]+)<\/em><\/a><\/li>/g)].map((m) => decodeEntities(m[1]));
+    let tabs = feats.split(/<div id="wiki-tab-0-(\d+)"/);
+    for(let k = 1; k < tabs.length; k += 2)
+    {
+        let group = tabNames[parseInt(tabs[k])] ?? "";
+        for(let m of tabs[k + 1].matchAll(/<a href="\/(feat:[a-z0-9-]+)">([^<]+)<\/a>/g))
+        {
+            if(!list.some((e) => e.id == m[1])){list.push({source: "wikidot", id: m[1], name: decodeEntities(m[2]).trim(), kind: "feat", book: `Feat${group && group != "Common" ? ` (${group})` : ""} · D&D 2024 Wiki`});}
+        }
+    }
+
+    let pages = await Promise.allSettled(WIKIDOT_CLASSES.map((c) => wikidotPage(`${c}:main`)));
+    pages.forEach((r, k) =>
+    {
+        if(r.status != "fulfilled"){return;}
+        let cls = WIKIDOT_CLASSES[k];
+        let Cls = cls[0].toUpperCase() + cls.slice(1);
+        for(let f of wikidotFeatures(r.value))
+        {
+            list.push({source: "wikidot", id: `${cls}:main#${f.name}`, name: f.name, kind: "feature", book: `${Cls} level ${f.level} · D&D 2024 Wiki`});
+        }
+        for(let m of r.value.matchAll(new RegExp(`<a href="\\/(${cls}:[a-z0-9-]+)">([^<]+)<\\/a>`, "g")))
+        {
+            if(m[1] == `${cls}:main` || list.some((e) => e.id == m[1])){continue;}
+            list.push({source: "wikidot", id: m[1], name: decodeEntities(m[2]).trim(), kind: "subclass", book: `${Cls} subclass · D&D 2024 Wiki`});
+        }
+    });
+    if(list.length == 0){throw new Error("couldn't read dnd2024.wikidot.com's feats and classes");}
+    wikidotAbilityList = list;
+    return list;
+}
+
+/** Open5e's classes (2014 books and the 2024 SRD), with their features. */
+async function open5eClasses()
+{
+    let lists = await Promise.all([OPEN5E_CLASSES, OPEN5E_CLASSES_2024].map(async (url) =>
+    {
+        let response = await fetch(url, {cf: {cacheTtl: 86400, cacheEverything: true}});
+        if(!response.ok){throw new Error(`Open5e answered ${response.status}`);}
+        return (await response.json())?.results ?? [];
+    }));
+    return lists.flat();
+}
+
+async function handleAbilitySearch(request, params)
+{
+    let q = (params.get("q") ?? "").replace(/\s+/g, " ").trim();
+    if(q.length < 2 || q.length > 60){return reply(request, 400, {error: "Type 2 to 60 letters to search for."});}
+    let target = q.toLowerCase();
+    let matches = (name) => searchRank(name, target) !== null;
+
+    let fromWikidot = wikidotAbilities().then((list) => list.filter((e) => matches(e.name)));
+
+    let fromOpen5e = Promise.all([
+        fetch(`${OPEN5E_FEATS}?name__icontains=${encodeURIComponent(q)}&limit=30`, {cf: {cacheTtl: 86400, cacheEverything: true}})
+            .then(async (response) =>
+            {
+                if(!response.ok){throw new Error(`Open5e answered ${response.status}`);}
+                return ((await response.json())?.results ?? []).map((f) => ({source: "open5e", id: `feat:${f.key}`, name: f.name, kind: "feat",
+                    book: `Feat${f.type ? ` (${f.type})` : ""} · ${f.document?.display_name ?? f.document?.name ?? "Open5e"}`}));
+            }),
+        open5eClasses().then((classes) =>
+        {
+            let found = [];
+            for(let c of classes)
+            {
+                let base = c?.subclass_of?.name ?? c?.name ?? "";
+                for(let f of c?.features ?? [])
+                {
+                    if(f?.feature_type && f.feature_type != "CLASS_LEVEL_FEATURE"){continue;}
+                    if(!f?.desc || f.desc == "[Column data]" || !matches(f.name)){continue;}
+                    found.push({source: "open5e", id: `class:${c.key}:${f.key}`, name: f.name, kind: "feature",
+                        book: `${c?.subclass_of ? `${base} (${c.name})` : base} · ${c?.document?.display_name ?? "Open5e"}`});
+                }
+            }
+            return found;
+        }),
+    ]).then((parts) => parts.flat());
+
+    let fromWiki = fetch(`${DANDWIKI}/w/index.php?search=${encodeURIComponent(`${q} 5e feat`)}&title=Special%3ASearch&fulltext=1&ns0=1&limit=60`,
+        {headers: DANDWIKI_HEADERS, cf: {cacheTtl: 3600, cacheEverything: true}})
+        .then(async (response) =>
+        {
+            if(!response.ok){throw new Error(`D&D Wiki answered ${response.status}`);}
+            let html = await response.text();
+            let found = [];
+            for(let m of html.matchAll(/class="mw-search-result-heading"><a href="\/wiki\/([^"]+)"[^>]*title="([^"]+)"/g))
+            {
+                let title = decodeEntities(m[2]);
+                let id = decodeURIComponent(m[1]);
+                if(FEAT_PAGE.test(title) && !found.some((f) => f.id == id)){found.push({source: "dandwiki", id, name: title.replace(FEAT_PAGE, ""), kind: "feat", book: "Feat · D&D Wiki homebrew"});}
+            }
+            return found.filter((f) => matches(f.name));
+        });
+
+    let names = {wikidot: "dnd2024.wikidot.com", open5e: "Open5e", dandwiki: "D&D Wiki"};
+    let settled = await Promise.allSettled([fromWikidot, fromOpen5e, fromWiki]);
+    let results = [];
+    let errors = [];
+    settled.forEach((r, k) =>
+    {
+        let source = ["wikidot", "open5e", "dandwiki"][k];
+        if(r.status == "fulfilled"){results.push(...r.value);}
+        else{errors.push(`Couldn't search ${names[source]}: ${r.reason?.message ?? r.reason}`);}
+    });
+
+    let order = {wikidot: 0, open5e: 1, dandwiki: 2};
+    results = results.map((r, k) => ({...r, k})).sort((a, b) => searchRank(a.name, target) - searchRank(b.name, target) || order[a.source] - order[b.source] || a.k - b.k)
+        .slice(0, 50).map(({k, ...r}) => r);
+    return reply(request, 200, {results, errors});
+}
+
+async function handleAbilityText(request, params)
+{
+    let source = params.get("source");
+    let id = (params.get("id") ?? "").trim();
+
+    if(source == "wikidot")
+    {
+        let m = id.match(/^([a-z]+:[a-z0-9-]{1,80})(?:#(.{1,80}))?$/);
+        if(!m || !/^(feat|artificer|barbarian|bard|cleric|druid|fighter|monk|paladin|ranger|rogue|sorcerer|warlock|wizard):/.test(m[1])){return reply(request, 400, {error: "That isn't a dnd2024.wikidot.com feat or class page."});}
+        let url = `${WIKIDOT}/${m[1]}`;
+        let html;
+        try{html = await wikidotPage(m[1]);}
+        catch(error){return reply(request, 502, {error: error.message});}
+        let title = decodeEntities((html.match(/<div[^>]*class="page-title[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? m[1]).replace(/<[^>]+>/g, "").trim());
+        let cls = m[1].split(":")[0];
+        let Cls = cls[0].toUpperCase() + cls.slice(1);
+
+        if(cls == "feat"){return reply(request, 200, {name: title, url, text: `${title}\nFeat\n${articleText(wikidotArticle(html))}`});}
+
+        let features = wikidotFeatures(html).map((f) => ({name: f.name, text: `${f.name} (${Cls})\n${articleText(f.html)}`}));
+        if(m[2])
+        {
+            let one = features.find((f) => f.name.toLowerCase() == m[2].toLowerCase());
+            if(!one){return reply(request, 404, {error: `${m[2]} isn't on the ${Cls} page any more.`});}
+            return reply(request, 200, {name: one.name, url, text: one.text});
+        }
+        return reply(request, 200, {name: title, url, features});
+    }
+
+    if(source == "dandwiki")
+    {
+        let name = id.replace(/ /g, "_");
+        if(!name || name.length > 200 || /[<>\[\]{}|#\n]/.test(name) || !/\(5e_Feat\)$/i.test(name)){return reply(request, 400, {error: "That isn't a D&D Wiki feat page."});}
+        let url = `${DANDWIKI}/wiki/${encodeURIComponent(name).replace(/%2F/g, "/").replace(/%3A/g, ":")}`;
+        let page;
+        try{page = await fetch(url, {headers: DANDWIKI_HEADERS, cf: {cacheTtl: 3600, cacheEverything: true}});}
+        catch(error){return reply(request, 502, {error: `Couldn't reach D&D Wiki: ${error.message}`});}
+        if(!page.ok){return reply(request, page.status == 404 ? 404 : 502, {error: `D&D Wiki answered ${page.status}.`});}
+        let html = await page.text();
+        let start = html.indexOf('<div class="mw-parser-output">');
+        if(start < 0){return reply(request, 404, {error: "That D&D Wiki page has no article on it."});}
+        let end = html.indexOf("<!-- \nNewPP limit report", start);
+        if(end < 0){end = html.indexOf('<div class="printfooter"', start);}
+        let lines = articleText(html.slice(start, end < 0 ? undefined : end)).split("\n")
+            .filter((l) => !/^(back to main page|<vote\b|jump to (navigation|search))/i.test(l));
+        let title = name.replace(/_/g, " ").replace(FEAT_PAGE, "");
+        if(lines[0]?.trim() == title){lines.shift();}
+        return reply(request, 200, {name: title, url, text: [`${title}`, "Feat", ...lines].join("\n")});
+    }
+
+    if(source == "open5e")
+    {
+        let feat = id.match(/^feat:([A-Za-z0-9_.-]{1,120})$/);
+        let feature = id.match(/^class:([A-Za-z0-9_.-]{1,120}):([A-Za-z0-9_.-]{1,160})$/);
+        try
+        {
+            if(feat)
+            {
+                let response = await fetch(`${OPEN5E_FEATS}${encodeURIComponent(feat[1])}/`, {cf: {cacheTtl: 86400, cacheEverything: true}});
+                if(!response.ok){return reply(request, response.status == 404 ? 404 : 502, {error: `Open5e answered ${response.status}.`});}
+                let f = await response.json();
+                let benefits = (f.benefits ?? []).map((b) => plainText(b?.desc)).filter(Boolean);
+                let desc = [plainText(f.desc), ...benefits.map((b) => `{@Choice} ${b}`)].filter(Boolean).join("\n");
+                if(f.prerequisite){desc = `Prerequisite: ${plainText(f.prerequisite)}\n${desc}`;}
+                return reply(request, 200, {name: f.name, url: `https://open5e.com/feats/${encodeURIComponent(feat[1])}`, tag: "Misc", ability: {name: f.name, description: codeAbility(desc)}});
+            }
+            if(feature)
+            {
+                let classes = await open5eClasses();
+                let c = classes.find((x) => x.key == feature[1]);
+                let f = c?.features?.find((x) => x.key == feature[2]);
+                if(!f){return reply(request, 404, {error: "Open5e doesn't have that feature any more."});}
+                let tag = c?.subclass_of?.name ?? c?.name ?? "Misc";
+                return reply(request, 200, {name: f.name, url: `https://open5e.com/classes/${encodeURIComponent(c.key)}`, tag, ability: {name: f.name, description: codeAbility(plainText(f.desc))}});
+            }
+        }
+        catch(error){return reply(request, 502, {error: `Couldn't reach Open5e: ${error.message}`});}
+        return reply(request, 400, {error: "That isn't an Open5e feat or class feature."});
+    }
+
+    return reply(request, 400, {error: "Give source=wikidot, open5e or dandwiki."});
+}
+
 export default {
     async fetch(request, env)
     {
@@ -935,6 +1187,8 @@ export default {
         if(url.pathname == "/dandwiki/search"){return handleDandwikiSearch(request, url.searchParams);}
         if(url.pathname == "/spellsearch"){return handleSpellSearch(request, url.searchParams);}
         if(url.pathname == "/spelltext"){return handleSpellText(request, url.searchParams);}
+        if(url.pathname == "/abilitysearch"){return handleAbilitySearch(request, url.searchParams);}
+        if(url.pathname == "/abilitytext"){return handleAbilityText(request, url.searchParams);}
         if(url.pathname == "/dandwiki"){return handleDandwiki(request, url.searchParams);}
 
         let id = blockId(url.searchParams);

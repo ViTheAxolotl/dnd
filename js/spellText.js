@@ -295,8 +295,9 @@ export function parseAbilityText(raw)
     for(; i < lines.length; i++)
     {
         let line = lines[i];
-        if(SPELL_END.test(line)){break;}
-        if(line == ""){continue;}
+        if(line.includes("»")){continue;} //A site's breadcrumbs
+        if(SPELL_END.test(line)){if(body.length == 0 && /^source\b/i.test(line)){continue;} break;} //("Source: ..." above the text)
+        if(line == ""){if(body.length && body[body.length - 1] != ""){body.push("");} continue;} //Paragraph break
 
         //"2nd-level Fighter feature", "Fighter Feature", "Level 3 Barbarian feature": the tag, not the text
         if(body.length == 0 && /\bfeature\b/i.test(line) && line.length < 60)
@@ -322,6 +323,7 @@ export function parseAbilityText(raw)
         body.push(line);
     }
 
+    while(body.length && body[body.length - 1] == ""){body.pop();}
     out.description = codeAbilityText(body.join("\n"));
     return out;
 }

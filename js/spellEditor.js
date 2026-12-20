@@ -12,8 +12,9 @@
  *     onSave  async (values, ticked) => message. values = the entry plus level / tag; ticked = {id: true/false}.
  *             Throw an Error to show a problem instead.
  *
- *   Spells also get "Search spells online": the Worker (SPELL_SERVICE /spellsearch, /spelltext) searches
- *   dnd2024.wikidot.com, Open5e and D&D Wiki, and the one picked fills the boxes.
+ *   "Search online": the Worker (SPELL_SERVICE /spellsearch + /spelltext, or /abilitysearch + /abilitytext
+ *   for class features, subclasses and feats) searches dnd2024.wikidot.com, Open5e and D&D Wiki, and
+ *   the one picked fills the boxes.
  *
  *   The popup only closes with its Close button (a click outside or Esc would lose what was typed).
  *
@@ -67,13 +68,13 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
     boxes += field("Description (with roll codes like {@damage 2d6} or {@save 3d8})", `<textarea id="seDesc"></textarea>`, true);
 
     let popup = showPopup({boxClass: "popupSpellEditor", title: title || (entry?.description ? `Edit ${entry.name ?? thing}` : `New ${thing}`), dismissValue: null, stayOpen: true, buttons: [{label: "Close", value: null}], html:
-        `${isSpell ? `<details class="seSearchArea"${entry?.description ? "" : " open"}>
-            <summary>Search spells online</summary>
-            <div class="seSearchRow"><input id="seSearch" placeholder="Spell name, e.g. Astral Flood" autocomplete="off"><button id="seSearchBtn" class="gridButton">Search</button></div>
-            <p class="seSearchNote">Searches the D&amp;D 2024 Wiki (dnd2024.wikidot.com), Open5e and D&amp;D Wiki homebrew. Pick one to fill the boxes.</p>
+        `<details class="seSearchArea"${entry?.description ? "" : " open"}>
+            <summary>Search ${isSpell ? "spells" : "class features and feats"} online</summary>
+            <div class="seSearchRow"><input id="seSearch" placeholder="${isSpell ? "Spell name, e.g. Astral Flood" : "Feature, subclass or feat, e.g. Action Surge"}" autocomplete="off"><button id="seSearchBtn" class="gridButton">Search</button></div>
+            <p class="seSearchNote">Searches the D&amp;D 2024 Wiki (dnd2024.wikidot.com), Open5e and D&amp;D Wiki homebrew. Pick one to fill the boxes.${isSpell ? "" : " A subclass lists its features to pick from."}</p>
             <div id="seResults"></div>
-        </details>` : ""}
-        <details class="sePasteArea"${entry?.description || isSpell ? "" : " open"}>
+        </details>
+        <details class="sePasteArea">
             <summary>Paste ${isSpell ? "a spell" : "an ability"} to fill the boxes</summary>
             <textarea id="sePaste" placeholder="Paste the whole ${thing} here, starting from its name…"></textarea>
             <div class="popupButtons"><button id="seSort" class="gridButton">Sort it</button></div>
@@ -137,9 +138,9 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
 
     $("seSort").onclick = () => {sortText($("sePaste").value);};
 
-    //Search spells online (the Worker searches the three sites and sends back the chosen one)
-    if(isSpell)
+    //Search online (the Worker searches the three sites and sends back the chosen one)
     {
+        let route = isSpell ? "spell" : "ability";
         let results = $("seResults");
         let search = async () =>
         {
@@ -149,7 +150,7 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
             results.innerHTML = `<p class="seSearchNote">Searching…</p>`;
             try
             {
-                let response = await fetch(`${SPELL_SERVICE}/spellsearch?q=${encodeURIComponent(q)}`);
+                let response = await fetch(`${SPELL_SERVICE}/${route}search?q=${encodeURIComponent(q)}`);
                 let data = await response.json().catch(() => ({}));
                 if(!response.ok){throw new Error(/WorldAnvil/.test(data.error ?? "") ? "the Worker (statblock-worker.js) hasn't been updated with spell search yet" : data.error ?? `the Worker answered ${response.status}`);}
                 results.innerHTML = "";
@@ -158,7 +159,7 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
                     let button = doc.createElement("button");
                     button.type = "button";
                     button.className = "seResult";
-                    let level = r.level === "" ? "" : r.level == "0" ? "Cantrip" : `Level ${r.level}`;
+                    let level = r.level == null || r.level === "" ? "" : r.level == "0" ? "Cantrip" : `Level ${r.level}`;
                     button.innerHTML = `<b>${escape(r.name)}</b> <span>${[level, escape(r.book)].filter(Boolean).join(" · ")}</span>`;
                     button.onclick = () => load(r, button);
                     results.appendChild(button);
@@ -176,13 +177,39 @@ export function openSpellEditor({kind = "spell", entry = null, group = "", title
             status(`Loading ${r.name}…`);
             try
             {
-                let response = await fetch(`${SPELL_SERVICE}/spelltext?source=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.id)}`);
+                let response = await fetch(`${SPELL_SERVICE}/${route}text?source=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.id)}`);
                 let data = await response.json().catch(() => ({}));
                 if(!response.ok){throw new Error(data.error ?? `the Worker answered ${response.status}`);}
                 let from = r.book || r.source;
-                if(data.spell) //Open5e: already in the sites' format
+                if(data.features) //A subclass: its features, to pick one
                 {
-                    fill(data.spell, data.spell.level);
+                    results.querySelector(".seSubList")?.remove();
+                    let list = doc.createElement("div");
+                    list.className = "seSubList";
+                    for(let f of data.features)
+                    {
+                        let pick = doc.createElement("button");
+                        pick.type = "button";
+                        pick.className = "seResult";
+                        pick.innerHTML = `<b>${escape(f.name)}</b> <span>${escape(r.name)}</span>`;
+                        pick.onclick = () =>
+                        {
+                            for(let b of results.querySelectorAll(".seResult")){b.classList.toggle("picked", b == pick || b == button);}
+                            $("sePaste").value = f.text;
+                            sortText(f.text, `${r.name} (${from})`);
+                            $("seForm").scrollIntoView({behavior: "smooth", block: "start"});
+                        };
+                        list.appendChild(pick);
+                    }
+                    if(!data.features.length){list.innerHTML = `<p class="seSearchNote">No features found on that page.</p>`;}
+                    button.after(list);
+                    status(`Pick one of ${r.name}'s features.`);
+                    return;
+                }
+                if(data.spell || data.ability) //Open5e: already in the sites' format
+                {
+                    if(data.spell){fill(data.spell, data.spell.level);}
+                    else{fill(data.ability, data.tag);}
                     status(`Loaded from ${from}. Check the boxes, then save.`);
                 }
                 else
