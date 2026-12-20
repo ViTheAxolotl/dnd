@@ -3418,3 +3418,16 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .drinkIcons .drinkCooling::before { content: ""; position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); z-index: -1; }
 .drinkIcons .drinkCooling { isolation: isolate; }
 .drinkNote { margin: 6px 0 0; font-size: .85rem; text-align: center; color: #e6c77e; }
+
+/* Actions search: results from other websites (js/onlineSearch.js), and the website on their cards */
+.card .cardFrom { display: inline-block; margin-bottom: 4px; padding: 2px 10px; border-radius: 10px; font-size: .9rem; font-weight: 700; text-indent: 0; background: rgba(107,74,31,.14); color: #5a3a12; border: 1px solid rgba(107,74,31,.55); }
+.card .cardFrom a { color: inherit; text-decoration: underline; margin-left: 4px; }
+#onlineResults { width: 100%; margin: 14px 0 6px; padding-top: 8px; border-top: 1px solid rgba(201,162,74,.45); display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#onlineResults h5 { width: 100%; margin: 0; text-align: center; color: var(--brass, #c9a24a); }
+#onlineResults .onlineNote { width: 100%; margin: 0; text-align: center; font-size: .9rem; opacity: .85; }
+#onlineResults .onlineNote.error { color: #ff8a80; opacity: 1; }
+.onlineResult { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 12em; max-width: 20em; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(201,162,74,.5); background: rgba(0,0,0,.35); color: inherit; text-align: left; cursor: pointer; }
+.onlineResult:hover:not(:disabled) { background: rgba(201,162,74,.2); }
+.onlineResult:disabled { opacity: .6; cursor: wait; }
+.onlineResult .onlineDetail { font-size: .85rem; opacity: .85; }
+.onlineResult .onlineSite { font-size: .8rem; color: var(--brass, #c9a24a); }

@@ -30,6 +30,7 @@ import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase
 import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter, templateFor } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes, codeSpellText, codeAbilityText } from './spellText.js';
+import { searchOnline, loadOnline, siteOf } from './onlineSearch.js';
 import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut } from './effects.js';
 import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
@@ -1823,7 +1824,7 @@ function setUpText(current, lst, plainOnly = false)
     //Written with the formatting toolbar: cards show it as written; messages get it as plain lines
     if(isRich(fullText))
     {
-        if(!plainOnly){txt.push(`<div class="richText">${tidyCodes(richHtml(fullText))}</div>`); return txt;}
+        if(!plainOnly){txt.push(`<div class="richText">${tidyCodes(richHtml(fullText))}</div>`); return withSource(txt, lst[current], plainOnly);}
         fullText = richToCodes(fullText);
     }
 
@@ -1857,7 +1858,7 @@ function setUpText(current, lst, plainOnly = false)
             }
         }
         
-        return txt.map((line) => line == " " ? line : tidyCodes(line)); //Roll codes read as plain dice ({@damage 2d6} → 2d6); the saved text keeps them
+        return withSource(txt.map((line) => line == " " ? line : tidyCodes(line)), lst[current], plainOnly); //Roll codes read as plain dice ({@damage 2d6} → 2d6); the saved text keeps them
 
     }
     
@@ -1865,6 +1866,105 @@ function setUpText(current, lst, plainOnly = false)
     {
         return [""];
     }
+}
+
+/**
+ * A spell/ability from another website (onlineSearch.js) says which one, first on its card
+ * (with a link to its page) and in its message.
+ */
+function withSource(lines, entry, plainOnly)
+{
+    if(!entry?.source){return lines;}
+    let safe = (text) => String(text).replace(/[<>&"]/g, (c) => ({"<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;"})[c]);
+    if(plainOnly){return [`From ${entry.source}`, ...lines];}
+    let page = /^https:\/\//.test(entry.sourceUrl ?? "") ? ` <a href="${safe(entry.sourceUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">page</a>` : "";
+    return [`<span class="cardFrom">From ${safe(entry.source)}${page}</span>`, ...lines];
+}
+
+let onlineAdded = {spell: {}, ability: {}}; //group -> {key: entry}: picked from other websites this visit (kept if the list reloads)
+let onlineTimer, onlineAsked = "";
+
+/**
+ * Lists the other websites' results for the search under the cards ("On other websites"),
+ * a short while after typing stops. Picking one adds it to this list and shows its card.
+ */
+function showOnlineResults(search)
+{
+    clearTimeout(onlineTimer);
+    let old = document.getElementById("onlineResults");
+    let term = search.replace(/\s+/g, " ").trim();
+    let kind = spellLevel ? "spell" : "ability";
+    if(quickAction || favorite || searchFromCard || term.length < 3 || /\((2024 Wiki|Open5e|D&D Wiki|online)\)$/.test(term) || (!spellLevel && !curClass)){old?.remove(); onlineAsked = ""; return;}
+    let asked = `${kind}|${term.toLowerCase()}`;
+
+    let box = document.createElement("div");
+    box.id = "onlineResults";
+    box.innerHTML = `<h5>On other websites</h5><p class="onlineNote">Searching the D&D 2024 Wiki, Open5e and D&D Wiki…</p>`;
+    if(old && onlineAsked == asked){box = old;} //Same search: keep what's shown
+    document.getElementById("cards").appendChild(box);
+    if(old && onlineAsked == asked){return;}
+    onlineAsked = asked;
+
+    onlineTimer = setTimeout(async () =>
+    {
+        let {results, error} = await searchOnline(kind, term);
+        if(onlineAsked != asked || !box.isConnected){return;} //The search changed meanwhile
+        let note = box.querySelector(".onlineNote");
+        let have = Object.values(spellLevel ? window.wholeSpells ?? {} : window.wholeActions ?? {}).flatMap((list) => Object.keys(list ?? {}));
+        if(error){note.textContent = error; note.classList.add("error"); return;}
+        if(!results.length){note.textContent = `Nothing called "${term}" on the other websites.`; return;}
+        note.textContent = "Pick one to add it to this list for now (star it to keep it).";
+
+        for(let r of results.slice(0, 12))
+        {
+            let button = document.createElement("button");
+            button.type = "button";
+            button.className = "onlineResult";
+            let detail = kind == "spell" ? (r.level == "0" ? "Cantrip" : r.level ? `Level ${r.level}` : "") : String(r.book ?? "").split(" · ").slice(0, -1).join(" · ") || r.kind || "";
+            button.innerHTML = `<b></b><span class="onlineDetail"></span><span class="onlineSite"></span>`;
+            button.children[0].textContent = r.name;
+            button.children[1].textContent = detail;
+            button.children[2].textContent = siteOf(r);
+            button.onclick = () => pickOnline(kind, r, button, have);
+            box.appendChild(button);
+        }
+    }, 600);
+}
+
+/** Loads a website's result, adds it to the list as "<name> (<site>)" and shows its card. */
+async function pickOnline(kind, r, button, have)
+{
+    let all = kind == "spell" ? window.wholeSpells : window.wholeActions;
+    let groups = Object.keys(all ?? {}).filter((g) => g != "hold");
+    button.disabled = true;
+    let note = document.querySelector("#onlineResults .onlineNote");
+    if(note){note.textContent = `Loading ${r.name}…`; note.classList.remove("error");}
+    let found;
+    try{found = await loadOnline(kind, r, groups);}
+    catch(error)
+    {
+        button.disabled = false;
+        if(note){note.textContent = `Couldn't load ${r.name}: ${error.message}`; note.classList.add("error");}
+        return;
+    }
+    if(!found.length){button.disabled = false; if(note){note.textContent = `${r.name} had nothing to add.`; note.classList.add("error");} return;}
+
+    for(let {key, group, entry} of found)
+    {
+        (onlineAdded[kind][group] ??= {})[key] = entry;
+        (all[group] ??= {})[key] = entry;
+    }
+
+    //One entry: show its card. A subclass's features: show them all
+    let first = found[0];
+    let shared = found.length == 1 ? first.key : first.key.replace(/^.*?(\([^)]*\))$/, "$1");
+    searchFromCard = false;
+    searchBar[0].value = shared;
+    let buttons = [...(kind == "spell" ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create"));
+    let tab = buttons.find((b) => b.name == first.group);
+    if(tab && first.group != (spellLevel ?? curClass)){tab.click();}
+    else{handleSearch();}
+    searchNote(found.length == 1 ? `Added ${first.key} for now: star it to keep it.` : `Added ${found.length} features from ${r.name} for now: star them to keep them.`);
 }
 
 /**
@@ -1885,6 +1985,11 @@ function handleSearch()
         listOf = db[curClass];
     }
 
+    if(!favorite) //Picked from other websites this visit: still listed if the list reloaded
+    {
+        for(let [key, entry] of Object.entries(onlineAdded[spellLevel ? "spell" : "ability"][spellLevel ?? curClass] ?? {})){if(listOf && !listOf[key]){listOf[key] = entry;}}
+    }
+
     emptyCards();
     
     for(let elm of Object.keys(listOf)) //For each spell/action in the db
@@ -1896,6 +2001,7 @@ function handleSearch()
     }
 
     for(let key of document.getElementsByClassName("card-body")){key.onclick = handleCardClick;} //Changes onclick to what it needs to be
+    showOnlineResults(search);
 }
 
 /**
@@ -3132,7 +3238,8 @@ async function openToUse(name, kind = null, free = false)
     let plain = lower.replace(/\s*\(.*?\)/g, "").replace(/[+-]\s*\d+/g, "").replace(/\s+/g, " ").trim(); //"Longsword +1 (versatile)" → "longsword"
     let group = null, key = null, isSpell = false;
 
-    let spell = kind == "weapon" || kind == "ability" ? null : await findSpell(plain || lower, window.wholeSpells).catch(() => null);
+    let exact = kind == "weapon" || kind == "ability" ? null : Object.entries(window.wholeSpells ?? {}).map(([level, list]) => [level, Object.keys(list ?? {}).find((k) => k.toLowerCase() == lower)]).find(([, k]) => k); //"Fireball (2024 Wiki)": that one
+    let spell = exact ? {level: exact[0], key: exact[1]} : kind == "weapon" || kind == "ability" ? null : await findSpell(plain || lower, window.wholeSpells).catch(() => null);
     if(spell){group = String(spell.level); key = spell.key; isSpell = true;}
     else
     {
