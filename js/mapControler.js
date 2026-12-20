@@ -623,6 +623,9 @@ function handleChangeFirstDisplay()
         {
             handleFavoriteSelect();
         }
+
+        //Actions: the search bar shows straight away (it searches the Spells / Abilities list picked)
+        if(this.name == "actions" && !quickAction){spellLevel = undefined; curClass = undefined; document.getElementById("searchDiv").style.display = "block";}
     }
 }
 
@@ -1111,6 +1114,10 @@ function handleChangeSecondDisplay()
 
         for(let spell of spellBtn){if(spell.classList.contains("selected")){spell.classList.remove("selected");}} //Unselects buttons if they were previously clicked
         for(let action of actionBtn){if(action.classList.contains("selected")){action.classList.remove("selected");}} //Unselects buttons if they were previously clicked
+
+        //Text already in the search: look for it in the other list
+        if(document.getElementById("searchNote")){searchNote("");}
+        if(this.closest("#actions") && searchBar[0].value.trim() && !searchFromCard){handleSearch(); switchToMatch();}
     }
 }
 
@@ -1881,6 +1888,19 @@ function withSource(lines, entry, plainOnly)
     return [`<span class="cardFrom">From ${safe(entry.source)}${page}</span>`, ...lines];
 }
 
+/**
+ * What the search is looking through: "spell" or "ability". With no level / tab picked yet it
+ * goes by the Spells / Abilities toggle on the Actions tab. null in the favourites / quick action.
+ */
+function searchKind()
+{
+    if(spellLevel){return "spell";}
+    if(curClass){return "ability";}
+    if(quickAction || favorite){return null;}
+    let toggle = document.querySelector('#actions .secondMenu.selected');
+    return toggle ? (toggle.name == "spells" ? "spell" : "ability") : null;
+}
+
 let onlineAdded = {spell: {}, ability: {}}; //group -> {key: entry}: picked from other websites this visit (kept if the list reloads)
 let onlineTimer, onlineAsked = "";
 
@@ -1893,8 +1913,8 @@ function showOnlineResults(search)
     clearTimeout(onlineTimer);
     let old = document.getElementById("onlineResults");
     let term = search.replace(/\s+/g, " ").trim();
-    let kind = spellLevel ? "spell" : "ability";
-    if(quickAction || favorite || searchFromCard || term.length < 3 || /\((2024 Wiki|Open5e|D&D Wiki|online)\)$/.test(term) || (!spellLevel && !curClass)){old?.remove(); onlineAsked = ""; return;}
+    let kind = searchKind();
+    if(quickAction || favorite || searchFromCard || term.length < 3 || /\((2024 Wiki|Open5e|D&D Wiki|online)\)$/.test(term) || !kind){old?.remove(); onlineAsked = ""; return;}
     let asked = `${kind}|${term.toLowerCase()}`;
 
     let box = document.createElement("div");
@@ -1910,7 +1930,7 @@ function showOnlineResults(search)
         let {results, error} = await searchOnline(kind, term);
         if(onlineAsked != asked || !box.isConnected){return;} //The search changed meanwhile
         let note = box.querySelector(".onlineNote");
-        let have = Object.values(spellLevel ? window.wholeSpells ?? {} : window.wholeActions ?? {}).flatMap((list) => Object.keys(list ?? {}));
+        let have = Object.values(kind == "spell" ? window.wholeSpells ?? {} : window.wholeActions ?? {}).flatMap((list) => Object.keys(list ?? {}));
         if(error){note.textContent = error; note.classList.add("error"); return;}
         if(!results.length){note.textContent = `Nothing called "${term}" on the other websites.`; return;}
         note.textContent = "Pick one to add it to this list for now (star it to keep it).";
@@ -1962,7 +1982,7 @@ async function pickOnline(kind, r, button, have)
     searchBar[0].value = shared;
     let buttons = [...(kind == "spell" ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create"));
     let tab = buttons.find((b) => b.name == first.group);
-    if(tab && first.group != (spellLevel ?? curClass)){tab.click();}
+    if(tab && first.group != (kind == "spell" ? spellLevel : curClass)){tab.click();}
     else{handleSearch();}
     searchNote(found.length == 1 ? `Added ${first.key} for now: star it to keep it.` : `Added ${found.length} features from ${r.name} for now: star them to keep them.`);
 }
@@ -1974,6 +1994,14 @@ function handleSearch()
 {
     let search = searchBar[0].value; //Gets what is written
     let listOf;
+
+    if(!spellLevel && !curClass) //No level / tab picked yet: only the other websites and Create (typing picks the tab that has it)
+    {
+        emptyCards();
+        showOnlineResults(search);
+        addCreateButton(search);
+        return;
+    }
 
     if(spellLevel) //If we are viewing spells
     {
@@ -2012,18 +2040,18 @@ function handleSearch()
 function addCreateButton(search)
 {
     let term = search.replace(/\s+/g, " ").trim();
-    if(quickAction || favorite || searchFromCard || !term || (!spellLevel && !curClass)){return;}
-    let kind = spellLevel ? "spell" : "ability";
-    let group = spellLevel ?? curClass;
+    let kind = searchKind();
+    if(quickAction || favorite || searchFromCard || !term || !kind){return;}
+    let group = spellLevel ?? curClass ?? (kind == "spell" ? "1" : "Misc");
     let row = document.createElement("div");
     row.id = "searchCreate";
     let button = document.createElement("button");
     button.type = "button";
     button.className = "gridButton";
-    button.textContent = spellLevel ? "Create Spell" : "Create Action";
+    button.textContent = kind == "spell" ? "Create Spell" : "Create Action";
     button.onclick = () => editFavorite(kind, /\((2024 Wiki|Open5e|D&D Wiki|online)\)$/.test(term) ? null : {name: toTitleCase(term)}, group, "");
     let hint = document.createElement("p");
-    hint.textContent = `Can't find it? Make your own ${spellLevel ? "spell" : "action"}: it's saved to your favourites (★).`;
+    hint.textContent = `Can't find it? Make your own ${kind == "spell" ? "spell" : "action"}: it's saved to your favourites (★).`;
     row.append(hint, button);
     document.getElementById("cards").appendChild(row);
 }
@@ -2035,17 +2063,18 @@ function addCreateButton(search)
 function switchToMatch()
 {
     let lower = searchBar[0].value.replace(/\s+/g, " ").trim().toLowerCase();
-    if(quickAction || favorite || lower.length < 3 || (!spellLevel && !curClass)){return;}
-    let all = spellLevel ? window.wholeSpells : window.wholeActions;
+    let kind = searchKind();
+    if(quickAction || favorite || lower.length < 3 || !kind){return;}
+    let all = kind == "spell" ? window.wholeSpells : window.wholeActions;
     let names = (list) => Object.keys(list ?? {}).filter((key) => key != "hold");
-    if(names(all?.[spellLevel ?? curClass]).some((key) => key.toLowerCase().includes(lower))){return;} //Already showing
+    if((spellLevel ?? curClass) && names(all?.[spellLevel ?? curClass]).some((key) => key.toLowerCase().includes(lower))){return;} //Already showing
     let groups = Object.entries(all ?? {}).filter(([, list]) => names(list).some((key) => key.toLowerCase().includes(lower)));
     let best = groups.find(([, list]) => names(list).some((key) => key.toLowerCase() == lower)) ?? groups[0]; //An exact name first
     if(!best){return;}
-    let tab = [...(spellLevel ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create")).find((b) => b.name == best[0]);
+    let tab = [...(kind == "spell" ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create")).find((b) => b.name == best[0]);
     if(!tab){return;}
     tab.click(); //Keeps the search text and shows the matches there
-    searchNote(`Found it in ${spellLevel ? (best[0] == "0" ? "Cantrips" : `Lvl ${best[0]}`) : best[0]}.`);
+    searchNote(`Found it in ${kind == "spell" ? (best[0] == "0" ? "Cantrips" : `Lvl ${best[0]}`) : best[0]}.`);
 }
 
 /**
@@ -2076,11 +2105,13 @@ async function searchLookup()
 {
     let term = searchBar[0].value.replace(/\s+/g, " ").trim();
     let lower = term.toLowerCase();
-    if(favorite || (!spellLevel && !curClass)){return;}
+    let kind = searchKind();
+    if(favorite || !kind){return;}
+    let isSpell = kind == "spell";
     if(term.length < 3){searchNote("Type at least 3 letters, then press Enter to look it up.", true); return;}
 
-    let all = spellLevel ? window.wholeSpells : window.wholeActions;
-    let here = all?.[spellLevel ?? curClass] ?? {};
+    let all = isSpell ? window.wholeSpells : window.wholeActions;
+    let here = all?.[(isSpell ? spellLevel : curClass) ?? ""] ?? {};
     if(Object.keys(here).some((key) => key.toLowerCase().includes(lower))){searchNote(""); return;} //Already showing
 
     //Another level / tab that has it
@@ -2091,7 +2122,7 @@ async function searchLookup()
     if(elsewhere)
     {
         found = {group: elsewhere[0], name: Object.keys(elsewhere[1]).find((key) => key.toLowerCase().includes(lower))};
-        note = `Found ${found.name} in ${spellLevel ? (found.group == "0" ? "Cantrips" : `Lvl ${found.group}`) : found.group}.`;
+        note = `Found ${found.name} in ${isSpell ? (found.group == "0" ? "Cantrips" : `Lvl ${found.group}`) : found.group}.`;
     }
 
     else
@@ -2101,7 +2132,7 @@ async function searchLookup()
 
         try
         {
-            if(spellLevel)
+            if(isSpell)
             {
                 let spell = await findSpell(term, window.wholeSpells);
                 if(spell){found = {group: spell.level, name: spell.key}; note = `Added ${spell.key} (${spell.level == "0" ? "cantrip" : `level ${spell.level}`}) from Open5e.`;}
@@ -2109,7 +2140,7 @@ async function searchLookup()
 
             else
             {
-                let ability = await findAbility(term, curClass, window.wholeActions);
+                let ability = await findAbility(term, curClass ?? "Misc", window.wholeActions);
                 if(ability){found = {group: ability.tag, name: ability.key}; note = `Added ${ability.key} (${ability.tag}) from Open5e.`;}
             }
         }
@@ -2121,10 +2152,10 @@ async function searchLookup()
 
     searchFromCard = false;
     searchBar[0].value = found.name;
-    let buttons = [...(spellLevel ? spellBtn : actionBtn)].filter((button) => !button.classList.contains("create"));
+    let buttons = [...(isSpell ? spellBtn : actionBtn)].filter((button) => !button.classList.contains("create"));
     let tab = buttons.find((button) => button.name == found.group);
 
-    if(tab && found.group != (spellLevel ?? curClass)){tab.click();} //Shows that list, filtered by the search
+    if(tab && found.group != (isSpell ? spellLevel : curClass)){tab.click();} //Shows that list, filtered by the search
     else{handleSearch();}
     searchNote(note);
 }
