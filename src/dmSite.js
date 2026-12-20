@@ -1767,6 +1767,8 @@ function removeBrokenPlayers()
  * Merges every player's favourite spells and actions into copies of the site's spell and action
  * lists and downloads them as spells.json and actions.json. A favourite under a tag the list
  * doesn't have goes under Misc. Players with no favourites (or a broken entry) are skipped.
+ * Only new names are added: a player's own copy of a spell or ability the site already has
+ * (Mish's Unarmed Strike with her Tavern Brawler feat) never replaces the site's version.
  */
 function backupFavorites()
 {
@@ -1782,13 +1784,13 @@ function backupFavorites()
 
         for(let [level, list] of real(favorites["spells"]))
         {
-            for(let [name, spell] of real(list)){(spells[level] ??= {})[name] = spell;}
+            for(let [name, spell] of real(list)){if(!spells[level]?.[name]){(spells[level] ??= {})[name] = spell;}}
         }
 
         for(let [tag, list] of real(favorites["actions"]))
         {
             let to = actions[tag] && tag != "hold" ? tag : "Misc";
-            for(let [name, action] of real(list)){(actions[to] ??= {})[name] = action;}
+            for(let [name, action] of real(list)){if(!actions[to]?.[name]){(actions[to] ??= {})[name] = action;}}
         }
     }
 
