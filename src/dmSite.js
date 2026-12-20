@@ -8,7 +8,7 @@
  *   Add Token / Remove Token  add a token, or edit/delete tokens on the map
  *   Preset Tokens / Summons   saved monsters/NPCs (preset/) and the DM's summons
  *                             (playerChar/Vi/summons/summonPreset): edit them or drop them on the map
- *   Quick Change Hp           every token's HP in one list
+ *   Quick Change              every token's HP and AC in one list
  *   Turn Order                set who goes when (currentTO/) and start the turn counter
  *   Change / Save / Load Map  switch the map picture; save the whole board under a name
  *                             (listed in lists/) or load a saved one
@@ -638,8 +638,8 @@ function resetSummons()
 }
 
 /**
- * "Quick Change Hp": lists every visible token with its position and an editable
- * current-HP box plus an Upload button each.
+ * "Quick Change Hp": lists every visible token with its position, an editable current-HP
+ * box, its max HP, an editable AC box and an Upload button each.
  */
 function handleQuick()
 {
@@ -647,7 +647,7 @@ function handleQuick()
 
     let curDate = new Date().toLocaleTimeString();
     let date = document.createElement("h3");
-    date.innerHTML = `Current Hps at time of ${curDate}`;
+    date.innerHTML = `Current HP and AC at time of ${curDate}`;
     div.appendChild(date);
 
     for(let key of Object.keys(window.top.parent.wholeDB))
@@ -657,8 +657,8 @@ function handleQuick()
         {
             makeToken(window.top.parent.wholeDB[key]);
             let currentDiv = document.getElementById(`${window.top.parent.wholeDB[key].id}-div`);
-            let names = ["xPos", "yPos", "currentHp", "maxHp"];
-            let feilds = [document.createElement("h6"), document.createElement("h6"), document.createElement("input"), document.createElement("h6")]
+            let names = ["xPos", "yPos", "currentHp", "maxHp", "AC"];
+            let feilds = [document.createElement("h6"), document.createElement("h6"), document.createElement("input"), document.createElement("h6"), document.createElement("input")]
             
             feilds[0].innerHTML = window.top.parent.wholeDB[key].xPos;
             feilds[1].innerHTML = window.top.parent.wholeDB[key].yPos;
@@ -666,8 +666,11 @@ function handleQuick()
             feilds[2].id = "newHp_" + window.top.parent.wholeDB[key].id;
             feilds[2].style.width = "60px";
             feilds[3].innerHTML = window.top.parent.wholeDB[key].maxHp;
+            feilds[4].value = window.top.parent.wholeDB[key].AC ?? "";
+            feilds[4].id = "newAc_" + window.top.parent.wholeDB[key].id;
+            feilds[4].style.width = "45px";
 
-            for(let i = 0; i < 4; i++)
+            for(let i = 0; i < feilds.length; i++)
             {
                 let label = createLabel(names[i]);
 
@@ -681,7 +684,7 @@ function handleQuick()
             let upload = makeRowButton("Upload", quickUpdate);
             upload.id = window.top.parent.wholeDB[key].id;
             currentDiv.appendChild(upload);
-            submitOnEnter(currentDiv, upload); //Enter in the HP box saves that token
+            submitOnEnter(currentDiv, upload); //Enter in the HP or AC box saves that token
         }
     }
 
@@ -689,15 +692,25 @@ function handleQuick()
 }
 
 /**
- * Saves the new current HP for one token from the Quick Change Hp list. Only currentHp is
- * written, so temp HP, AC, summon flag and everything else on the token stay as they are.
+ * Saves the new current HP and AC for one token from the Quick Change Hp list. Only those are
+ * written, so temp HP, summon flag and everything else on the token stay as they are. A changed
+ * AC also goes on the token's sheet, if it has one, so the two match.
  */
 function quickUpdate()
 {
     let i = this.id;
     let newHp = document.getElementById('newHp_' + i);
+    let newAc = document.getElementById('newAc_' + i);
+    let token = window.top.parent.wholeDB?.[i];
 
     setDoc(`currentMap/${i}/currentHp`, newHp.value);
+
+    let ac = newAc?.value.trim();
+    if(ac && ac != String(token?.AC ?? ""))
+    {
+        setDoc(`currentMap/${i}/AC`, ac);
+        if(token?.stats && typeof token.stats == "object"){setDoc(`currentMap/${i}/stats/AC`, ac);}
+    }
 
     resetQuick();
 }
