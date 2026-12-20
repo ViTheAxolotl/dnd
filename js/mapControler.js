@@ -2588,7 +2588,7 @@ function handleUseAction(targets, manual = null)
     else{listOf = db[curClass]; lastUse = lastAbility;}
     if(String(listOf?.[lastUse]?.["description"] ?? "").includes("{@respond}")){respondToSave(); return;}
 
-    let description = richToCodes(listOf[lastUse]["description"]); //Plain text with roll codes, even if written with formatting
+    let description = looseCodes(richToCodes(listOf[lastUse]["description"])); //Plain text with roll codes, even if written with formatting
     let entry = listOf[lastUse];
     //Written without roll codes ("Damage 1d8+4"): work them out, so it still rolls
     if(!manual && !description.includes("{@")){description = spellLevel ? codeSpellText(description) : codeAbilityText(description);}
@@ -3367,6 +3367,20 @@ async function openToUse(name, kind = null, free = false)
     return true;
 }
 window.openToUse = openToUse;
+
+/**
+ * Roll codes typed a little differently still work: "{+7tohit}" / "{+7 to hit}" -> "{+7toHit}",
+ * "{Damage 1d8 + 4}" / "{damage: 1d8+4}" -> "{@damage 1d8+4}" (also save, sDice and scaledamage),
+ * "{dc 15}" -> "{DC15}".
+ */
+function looseCodes(text)
+{
+    const NAMES = {damage: "damage", save: "save", sdice: "sDice", scaledamage: "scaledamage"};
+    return String(text ?? "")
+        .replace(/\{\s*([+-]?)\s*(\d+)\s*to\s*hit\s*\}/gi, (w, sign, n) => `{${sign || "+"}${n}toHit}`)
+        .replace(/\{\s*@?\s*(damage|save|sdice|scaledamage)\b\s*:?\s*([^}]*)\}/gi, (w, name, rest) => `{@${NAMES[name.toLowerCase()]}${rest.trim() ? " " + rest.replace(/\s+/g, "") : ""}}`)
+        .replace(/\{\s*dc\s*(\d+)\s*\}/gi, (w, n) => `{DC${n}}`);
+}
 
 /**
  * Gets the number to add to an attack roll ("@damage") or the save DC to beat ("@save").
