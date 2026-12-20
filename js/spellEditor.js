@@ -42,7 +42,9 @@ const escape = (text) => String(text ?? "").replace(/&/g, "&amp;").replace(/"/g,
 export function openSpellEditor({kind = "spell", entry = null, group = "", title = "", tags = [], checks = [], help = "", onSave} = {})
 {
     let isSpell = kind == "spell";
-    let field = (label, input, wide) => `<label class="seField${wide ? " seWide" : ""}"><span>${label}</span>${input}</label>`;
+    //The description is a <div>, not a <label>: a click anywhere in a label presses the first button
+    //in it, which is the formatting toolbar's Undo, so clicking the box undid typing in the boxes above
+    let field = (label, input, wide) => wide ? `<div class="seField seWide"><span>${label}</span>${input}</div>` : `<label class="seField"><span>${label}</span>${input}</label>`;
     let tick = (id, label, checked) => `<label class="seCheck"><input type="checkbox" id="${id}"${checked ? " checked" : ""}> ${label}</label>`;
     let levels = Array.from({length: 10}, (v, lv) => `<option value="${lv}">${lv == 0 ? "Cantrip" : `Level ${lv}`}</option>`).join("");
     let thing = isSpell ? "spell" : "ability";

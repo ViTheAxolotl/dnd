@@ -15,9 +15,14 @@ const CLASSES = ["Artificer", "Barbarian", "Bard", "Cleric", "Druid", "Fighter",
  * ------------------------------------------------------------------------------------ */
 
 const SPELL_LABELS = {
-    "casting time": "castTime", "range": "range", "range/area": "range", "components": "components",
-    "duration": "duration", "level": "level", "school": "school",
+    "casting time": "castTime", "cast time": "castTime", "range": "range", "range/area": "range", "area": "range",
+    "components": "components", "component": "components", "duration": "duration", "level": "level", "school": "school",
+    "attack/save": "skip", "damage/effect": "skip", "damage type": "skip", "save": "skip", "ritual": "skip",
 };
+//The labels as they can appear in the middle of a line ("... Casting Time: 1 action Range: 60 feet ...")
+const INLINE_LABEL = /\s+(?=(?:casting time|cast time|range(?:\/area)?|components?|duration|school|attack\/save|damage\/effect)\s*:)/i;
+//A duration followed by the spell's text on the same line
+const DURATION_START = /^((?:concentration,?\s*)?(?:instantaneous|special|permanent|until dispelled(?: or triggered)?|(?:up to )?(?:\d+|one|an?) (?:rounds?|minutes?|hours?|days?|years?|turns?)))(?:\s+(.+))?$/i;
 //Lines from here on are about the spell, not part of it (class lists, sources, tags)
 const SPELL_END = /^(classes|subclasses|feats|source|spell lists?|available for|(?:spell )?tags|backgrounds|races|species|optional\/variant classes)\b\s*[:.]?/i;
 const LEVEL_WORDS = {cantrip: "0", "1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "5th": "5", "6th": "6", "7th": "7", "8th": "8", "9th": "9"};
@@ -101,21 +106,38 @@ export function codeSpellText(desc, higher, level)
  */
 export function parseSpellText(raw)
 {
-    let lines = cleanPasted(raw).split("\n").map((l) => l.trim());
+    let lines = [];
+    for(let line of cleanPasted(raw).split("\n"))
+    {
+        //Several labels run together on one line: one line each (only before the spell's text)
+        lines.push(...line.trim().split(INLINE_LABEL).map((l) => l.trim()));
+    }
     let out = {name: "", level: "", school: "", castTime: "", range: "", components: "", duration: "", concentration: "false"};
     let body = [];
     let higher = "";
+    let footnote = "";
     let i = 0;
 
     while(i < lines.length && lines[i] == ""){i++;}
 
-    //First line: the name, often with "Level 4 Evocation" / "4th-level evocation" on the end
+    //First line: the name, often with "Level 4 Evocation" / "4th-level evocation" on the end.
+    //A long line or a sentence isn't a name: then there's no name and that line is the text.
     if(i < lines.length)
     {
-        let first = lines[i++];
+        let first = lines[i];
         let m = first.match(/^(.*?)\s+((?:level\s*\d|\d(?:st|nd|rd|th)[- ]level|\w+\s+cantrip|cantrip)\b.*)$/i);
-        if(m){out.name = m[1].trim(); out.level = levelFrom(m[2]); out.school = m[2].replace(/level\s*\d|\d(?:st|nd|rd|th)[- ]level|cantrip/i, "").trim();}
-        else{out.name = first;}
+        if(m && m[1].trim().length <= 60)
+        {
+            i++;
+            out.name = m[1].trim();
+            out.level = levelFrom(m[2]);
+            //"3rd-level conjuration (ritual) A torrent of water..." -> school conjuration, the rest is text
+            let rest = m[2].replace(/level\s*\d|\d(?:st|nd|rd|th)[- ]level|cantrip/i, "").trim();
+            let school = rest.match(/^(\w+(?:\s*\((?:ritual|[^)]{0,30})\))?)\s*(.*)$/);
+            out.school = school ? school[1] : rest;
+            if(school?.[2]){lines.splice(i, 0, school[2]);}
+        }
+        else if(first.length <= 60 && !/[.!?]$/.test(first) && !SPELL_LABELS[first.toLowerCase().replace(/\s*:.*$/, "")]){out.name = first; i++;}
     }
 
     for(; i < lines.length; i++)
@@ -123,19 +145,32 @@ export function parseSpellText(raw)
         let line = lines[i];
         if(SPELL_END.test(line)){break;}
 
-        //"Casting Time: Action", or "CASTING TIME" with the value on the next line
+        //"Casting Time: Action", or "CASTING TIME" with the value on the next line. A label still
+        //counts after the text has started if its box is empty and the line is short.
         let keyed = line.match(/^([A-Za-z /]+?)\s*:\s*(.*)$/);
         let label = (keyed ? keyed[1] : line).trim().toLowerCase();
-        if(SPELL_LABELS[label] && body.length == 0)
+        let key = SPELL_LABELS[label];
+        if(key && (body.length == 0 || (key != "skip" && !out[key] && line.length < 80)))
         {
             let value = keyed ? keyed[2] : "";
             if(value == "" && lines[i + 1] && !SPELL_LABELS[lines[i + 1].toLowerCase().replace(/:$/, "")]){value = lines[++i];}
-            out[SPELL_LABELS[label]] = value.trim();
+            if(key == "skip"){continue;}
+            value = value.trim();
+            if(key == "duration") //"Instantaneous A torrent of water..." -> the rest is text
+            {
+                let d = value.match(DURATION_START);
+                if(d){value = d[1]; if(d[2]){lines.splice(i + 1, 0, d[2]);}}
+            }
+            out[key] = value;
             continue;
         }
 
         //Level / school on its own line ("4th-level evocation", "Level 4 Evocation")
         if(!out.level && body.length == 0 && levelFrom(line) !== "" && line.length < 40){out.level = levelFrom(line); continue;}
+
+        //D&D Beyond puts the material in a footnote: "Components: V, S, M *" ... "* - (a pinch of sand)"
+        let note = line.match(/^\*\s*-?\s*\(?(.*?)\)?\s*$/);
+        if(note && /\bM\s*\*/i.test(out.components)){footnote = note[1]; continue;}
 
         //Upcasting paragraph
         let up = line.match(/^(?:at higher levels|using a higher-level spell slot|cantrip upgrade)\s*[.:]\s*(.*)$/i);
@@ -144,9 +179,15 @@ export function parseSpellText(raw)
         //Table rows (tab-separated) become bullet points
         if(line.includes("\t")){body.push(`{@Choice} ${line.split("\t").map((c) => c.trim()).filter(Boolean).join(" | ")}`); continue;}
 
-        if(line == ""){continue;}
+        if(line == ""){if(body.length && body[body.length - 1] != ""){body.push("");} continue;} //Paragraph break
+
+        //A line cut in the middle of a sentence (copied from a PDF) joins the one before
+        let last = body.length ? body[body.length - 1] : "";
+        if(last && !/[.!?:;)"”]$/.test(last) && /^[a-z(]/.test(line)){body[body.length - 1] = `${last} ${line}`; continue;}
         body.push(line);
     }
+    while(body.length && body[body.length - 1] == ""){body.pop();}
+    if(footnote){out.components = out.components.replace(/\bM\s*\*/i, `M (${footnote})`);}
 
     //Duration: "Concentration, up to 1 minute" -> concentration + "Up to 1 minute"
     if(/concentration/i.test(out.duration))
@@ -158,7 +199,7 @@ export function parseSpellText(raw)
     if(/\D/.test(out.level)){out.level = levelFrom(out.level);} //"4th" from a LEVEL line
     out.castTime = castTimeText(out.castTime);
     out.components = componentsText(out.components);
-    out.description = codeSpellText(body.join("\n"), higher, out.level);
+    out.description = codeSpellText(body.filter((l, n) => l != "" || body[n - 1] != "").join("\n"), higher, out.level);
     return out;
 }
 

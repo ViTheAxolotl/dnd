@@ -238,7 +238,7 @@ async function shortRestPopup(who, fromDm)
     if(anyDice)
     {
         html += `<div class="restRows">` + dice.map((d, i) => d.currentCount > 0
-            ? `<label class="restRow">${d.dieSize} <span class="restNote">(${d.currentCount} left)</span> ${stepper(`class="numberInput restDice" data-row="${i}" max="${d.currentCount}"`)}</label>`
+            ? `<div class="restRow">${d.dieSize} <span class="restNote">(${d.currentCount} left)</span> ${stepper(`class="numberInput restDice" data-row="${i}" max="${d.currentCount}"`)}</div>`
             : "").join("") + `</div>`;
     }
     else{html += `<p class="restNote">No hit dice left. They come back on a long rest.</p>`;}
@@ -249,7 +249,7 @@ async function shortRestPopup(who, fromDm)
     if(canRecover)
     {
         html += `<h4 class="restHeading">Arcane Recovery <span class="restNote">(once per long rest: up to ${recoveryBudget} spell level${recoveryBudget == 1 ? "" : "s"} of slots, none 6th or higher)</span></h4><div class="restRows">`
-            + recoverable.map((l) => `<label class="restRow">Level ${l} <span class="restNote">(${used[l].length} used)</span> ${stepper(`class="numberInput restRecover" data-level="${l}" max="${used[l].length}"`)}</label>`).join("")
+            + recoverable.map((l) => `<div class="restRow">Level ${l} <span class="restNote">(${used[l].length} used)</span> ${stepper(`class="numberInput restRecover" data-level="${l}" max="${used[l].length}"`)}</div>`).join("")
             + `</div>`;
     }
 
