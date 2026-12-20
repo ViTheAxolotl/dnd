@@ -521,6 +521,8 @@ function handleTurnTimer()
     div.appendChild(list);
 }
 
+const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (73px site art)
+
 /**
  * Draws one token (picture + border ring + HP bar) at its grid square, applying any status
  * keywords in its title (see the top of this file). Also, if this is the token the player
@@ -552,13 +554,27 @@ function addCharacter(character, update)
     char[0].style.maxWidth = "100%";
     
 
+    //An uploaded picture is hidden until it is sized into its ring, so a redraw (every move) never
+    //flashes it at full size. Pictures already seen are remembered, so they are fitted straight away.
+    let known = tokenKind.get(char[0].src);
+    if(known == "custom")
+    {
+        char[0].classList.add("customImg");
+        char[0].style.visibility = "hidden";
+        fitInRing(char[0], char[1]);
+    }
+    else if(known != "token"){char[0].style.visibility = "hidden";}
+
     char[0].onload = function() 
     {
-        if (this.naturalWidth !== 73 || this.naturalHeight !== 73) 
+        let custom = this.naturalWidth !== 73 || this.naturalHeight !== 73;
+        tokenKind.set(this.src, custom ? "custom" : "token");
+        if(custom)
         {
             this.classList.add("customImg");
             fitInRing(this, char[1]);
         }
+        else{this.classList.remove("customImg"); this.style.visibility = "";}
     };
     
     char[1].src = window.imgs["borders"][character["border"]];
@@ -749,6 +765,7 @@ function fitInRing(picture, ring, tries = 0)
 {
     let width = ring.offsetWidth, height = ring.offsetHeight;
     if((!width || !height || !ring.isConnected) && tries < 20){requestAnimationFrame(() => fitInRing(picture, ring, tries + 1)); return;} //Not on the page yet
+    picture.style.visibility = "";
     if(!width || !height){return;}
     let left = parseFloat(ring.style.left) || 0, top = parseFloat(ring.style.top) || 0;
     picture.style.width = `${width * (1 - 2 * RING_INSET)}px`;
