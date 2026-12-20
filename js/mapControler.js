@@ -2502,7 +2502,35 @@ function handleUseAction(targets, manual = null)
             display = `${toTitleCase(window.wholeChar[window.player]["currentToken"])} cast,\n${lastUse} on `;
             for(key in Object.keys(targets)){display += `${toTitleCase(targets[key].classList[1])}, `}
             display = display.slice(0, display.length - 2);
-            display += `\n${useInfo}\nPlease roll ${skill}, DC: ${toBeat} or use the Response option under Misc...`;
+            display += `\n${useInfo}\nSave: ${skill.replace(/Save$/, "")} saving throw, DC **${Number.isFinite(toBeat) ? toBeat : "?"}**`;
+
+            //Each target's save bonus, where the site knows it (a character's sheet or a monster token's)
+            let bonuses = [];
+            for(let target of Array.from(targets ?? []))
+            {
+                let id = target.classList[1];
+                let sheet = window.wholeChar?.[`@${id}`] ?? window.wholeChar?.[toTitleCase(id)] ?? window.wholeChar?.[id];
+                let bonus = sheet?.["stats"]?.[skill];
+                if(bonus != null && bonus !== ""){bonuses.push(`${sheet["charName"] || toTitleCase(id)} ${/^[+-]/.test(bonus) ? bonus : `+${bonus}`}`);}
+            }
+            if(bonuses.length){display += `\nTheir ${skill.replace(/Save$/, "")} save bonus: ${bonuses.join(", ")}`;}
+
+            //The damage, rolled once for every target (half on a successful save when the spell says so)
+            if(/\{@save\s+\d+d\d+/.test(description) || (castUp && /\d+d\d+/.test(castUp)))
+            {
+                let dice;
+                //A cantrip: the dice for the caster's level ("5th level ({@save 2d8}), 11th level ({@save 3d8})...")
+                let charLevel = parseInt(window.wholeChar[window.player]?.["stats"]?.["lv"]) || 0;
+                let tiers = [...description.matchAll(/(\d+)(?:st|nd|rd|th)[- ]level \(\{@save (\d+d\d+[^}]*)\}\)/gi)].filter((m) => parseInt(m[1]) <= charLevel);
+                if(tiers.length && (!spellLevel || spellLevel == "0")){dice = splitRoll(`{@save ${tiers[tiers.length - 1][2]}}`, "@save");}
+                else if(description.includes("{@scaledamage") && castUp){dice = splitRoll(castUp, "@save");}
+                else if(currentLv && description.includes(currentLv)){dice = splitRoll(description.slice(description.indexOf(currentLv)), "@save");}
+                else{dice = splitRoll(description, "@save");}
+                let rolled = diceRoller(dice[0], dice[1], dice[2], "message");
+                let total = parseInt(rolled.match(/\*\*(-?\d+)\*\*/)?.[1]);
+                display += `\nDamage:${rolled}`;
+                if(/\bhalf\b[^.]{0,40}(?:damage|success)/i.test(description) && Number.isFinite(total)){display += `(half on a successful save: **${Math.floor(total / 2)}**)`;}
+            }
 
             if(!spellLevel){display = display.replaceAll("cast", "used the ability");} //At the end
         }
@@ -3180,9 +3208,13 @@ function spellOrAttackBonus(usage)
         
         else if(usage == "@save")
         {
-            if(!window.wholeChar[window.player]["stats"]["spellDC"]){userAddTo = prompt("What is the DC to beat (Spell DC)?", window.wholeChar[window.player]["stats"]["spellDC"]);}
-            else{userAddTo = window.wholeChar[window.player]["stats"]["spellDC"];}
-            setDoc(`playerChar/${window.player}/stats/spellDC`, userAddTo);
+            let stats = window.wholeChar[window.player]["stats"] ?? {};
+            //No Spell DC on the sheet: 8 + proficiency + the spellcasting ability, else ask
+            let worked = 8 + (parseInt(stats["proficiency"]) || 0) + (parseInt(stats[stats["spellAbility"]]) || 0);
+            if(parseInt(stats["spellDC"])){userAddTo = stats["spellDC"];}
+            else if(stats["spellAbility"] && parseInt(stats["proficiency"])){userAddTo = `${worked}`;}
+            else{userAddTo = prompt("What is the DC to beat (Spell DC)?", "") ?? "";}
+            if(parseInt(userAddTo)){setDoc(`playerChar/${window.player}/stats/spellDC`, `${parseInt(userAddTo)}`);}
         }
     }
 
