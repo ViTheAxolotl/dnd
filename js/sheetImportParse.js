@@ -12,6 +12,8 @@
  *                         read from where its text sits on the page
  *   fromPdfFields(fields) the form fields of a filled-in 5e PDF ({field name: value}); the
  *                         official fillable sheet and D&D Beyond's "Export to PDF" both work
+ *   fromLabelledSheet(pages, title)  a homemade sheet (a Google Docs / Word table saved as a
+ *                         PDF): read next to its own labels ("Character Name:", "AC:", "Hp:")
  *
  * Then buildStats(character, data, spellLevel) makes the new stats for a character: the sheet
  * part is replaced by the import, while what's being played right now is kept (current and
@@ -1457,4 +1459,359 @@ export function fromJsonText(text)
     if(isDndBeyond(json)){return fromDndBeyond(json);}
     if(isRoll20(json)){return fromRoll20(json);}
     throw new Error("That JSON isn't a D&D Beyond character or a Roll20 character export.");
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Homemade sheets (a Google Docs / Word table printed to PDF)                          *
+ *  No form fields and not Roll20's layout: the values are read next to the sheet's own *
+ *  labels ("Character Name:", "AC: 13", "Hp: 36/36", "P Insight (Wis)" ...), column by *
+ *  column, so a sheet laid out in boxes of its own can still be read.                  *
+ * ------------------------------------------------------------------------------------ */
+
+const CLASS_NAMES = ["Artificer", "Barbarian", "Bard", "Blood Hunter", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Witch", "Wizard"];
+const SCORE_LABELS = {str: "Strength", strength: "Strength", dex: "Dexterity", dexterity: "Dexterity", con: "Constitution", constitution: "Constitution",
+    int: "Intelligence", intelligence: "Intelligence", wis: "Wisdom", wisdom: "Wisdom", cha: "Charisma", char: "Charisma", charisma: "Charisma"};
+
+/** True if a PDF's text looks like a character sheet with labels (and isn't one of the others). */
+export function isLabelledSheet(pages)
+{
+    let text = (pages[0]?.items ?? []).map((i) => i.s).join(" ");
+    return /character\s*name/i.test(text) && /saving\s*throws|skills/i.test(text) && /\b(str|strength)\b/i.test(text);
+}
+
+/** A page's columns: the text split where a gap at least 10pt wide runs down the whole page. */
+function pageColumns(items)
+{
+    let bullet = (i) => /^[●•○◦▪■O]$/.test(i.s.trim()); //Bullets (and the spell page's "O" boxes) sit apart from their text
+    let spans = items.filter((i) => i.s.trim() && !bullet(i)).map((i) => [i.x, i.x + (i.w || 0)]).sort((a, b) => a[0] - b[0]);
+    let cuts = [];
+    let reach = -Infinity;
+    for(let [from, to] of spans)
+    {
+        if(reach > -Infinity && from - reach >= 10){cuts.push((from + reach) / 2);}
+        reach = Math.max(reach, to);
+    }
+    let columns = Array.from({length: cuts.length + 1}, () => []);
+    for(let i of items){columns[cuts.filter((c) => (bullet(i) ? i.x + 14 : i.x) >= c).length].push(i);} //A bullet goes with the text to its right
+    return columns.filter((c) => c.some((i) => i.s.trim()));
+}
+
+/** Lines that wrapped inside a box joined back up: "Quarterstaf" + "f", "Magical" + "Bludgeo" + "ning". */
+function joinWrapped(lines)
+{
+    let widest = Math.max(...lines.map((l) => l.items.reduce((w, i) => Math.max(w, i.x + (i.w || 0)), 0) - l.x), 1);
+    let text = "";
+    let last = null;
+    for(let l of lines)
+    {
+        let width = l.items.reduce((w, i) => Math.max(w, i.x + (i.w || 0)), 0) - l.x;
+        //A word broken across lines: the line before is one word filling the box, and this one starts in lower case
+        let broken = last && !/\s/.test(last.text) && width >= 0 && (last.width ?? 0) >= widest * 0.8 && /^[a-z]/.test(l.text);
+        text += (text && !broken ? " " : "") + l.text;
+        last = {text: l.text, width};
+    }
+    return text.trim();
+}
+
+/** Bulleted text ("●" / "○" start a new item) as items; other lines carry on the item before. */
+function bulletItems(lines)
+{
+    let items = [];
+    for(let l of lines)
+    {
+        let t = l.text;
+        if(/^[●•○◦▪■-]\s*/.test(t) || !items.length){items.push(t.replace(/^[●•○◦▪■-]\s*/, ""));}
+        else{items[items.length - 1] += " " + t;}
+    }
+    return items.map((t) => t.replace(/\s+/g, " ").replace(/ ([,.;:)])/g, "$1").replace(/(\s*,)+\s*(?=,|$)/g, "").replace(/[,\s]+$/, "").trim()).filter((t) => t && !/^[A-Za-z .’']+:$/.test(t));
+}
+
+/** A homemade labelled sheet -> sheet data. */
+export function fromLabelledSheet(pages, title = "")
+{
+    let warnings = [];
+    let p1 = pages[0].items;
+    let columns = pageColumns(p1).map((c) => printLines(c));
+    let lines = columns.flat();
+    let find = (re) => lines.find((l) => re.test(l.text));
+    /** The value after "Label:" on its line, or the line(s) under it that belong to it. */
+    let valueOf = (re, {more = 1} = {}) =>
+    {
+        let l = find(re);
+        if(!l){return "";}
+        let same = l.text.replace(re, "").replace(/^\s*:?\s*/, "").trim();
+        if(same){return same;}
+        let col = columns.find((c) => c.includes(l));
+        let out = [];
+        let prev = l;
+        for(let next of col.slice(col.indexOf(l) + 1))
+        {
+            if(next.y - prev.y > Math.max(next.h, 8) * 2 || out.length >= more){break;}
+            out.push(next.text);
+            prev = next;
+        }
+        return out.join(" ");
+    };
+
+    let name = clean(valueOf(/^character\s*name\s*:?/i));
+
+    //"Class, Race, and Lv: Way of Drunken Master / Monk,Thri-Kreen, lvl: 7"
+    let who = valueOf(/^class.{0,20}(lv|level)\s*:?/i, {more: 3}) || valueOf(/^class\s*(&|and)?\s*level\s*:?/i, {more: 2});
+    let level = num(who.match(/\b(?:lvl|lv|level)\.?\s*:?\s*(\d+)/i)?.[1], null);
+    let rest = who.replace(/\b(?:lvl|lv|level)\.?\s*:?\s*\d+/i, "");
+    let classes = [];
+    for(let m of rest.matchAll(new RegExp(`\\b(${CLASS_NAMES.join("|")})\\b\\s*(\\d+)?`, "gi")))
+    {
+        classes.push({name: CLASS_NAMES.find((c) => c.toLowerCase() == m[1].toLowerCase()), level: m[2] ? parseInt(m[2]) : 0, at: m.index, end: m.index + m[0].length});
+    }
+    let race = clean(valueOf(/^(race|species)\s*:?/i));
+    let classText = "";
+    if(classes.length)
+    {
+        let parts = rest.split(",").map((p) => p.trim()).filter(Boolean);
+        let classPart = parts.find((p) => classes.some((c) => new RegExp(`\\b${c.name}\\b`, "i").test(p))) ?? "";
+        if(!race){race = clean(parts.find((p) => p != classPart && !/^\d+$/.test(p)) ?? "");}
+        if(classes.length == 1)
+        {
+            let subclass = clean(classPart.replace(new RegExp(`\\b${classes[0].name}\\b\\s*\\d*`, "i"), "").replace(/[()]/g, ""));
+            classText = classes[0].name + (subclass ? ` (${subclass})` : "");
+            classes[0].level ||= level ?? 1;
+        }
+        else{classText = classes.map((c) => `${c.name} ${c.level || ""}`.trim()).join(" / ");}
+    }
+    else{classText = clean(rest.split(",")[0]);}
+    level = Math.max(1, Math.min(20, level ?? (classes.reduce((s, c) => s + (c.level || 0), 0) || 1)));
+
+    let [background = "", alignment = ""] = valueOf(/^background\s*(&|and)\s*alignment\s*:?/i, {more: 2}).split(",").map((p) => clean(p));
+    background ||= clean(valueOf(/^background\s*:?/i));
+    alignment ||= clean(valueOf(/^alignment\s*:?/i));
+
+    //Ability scores: the number under each ability's label ("Str" / "12" / "+1")
+    let scores = {};
+    for(let lab of p1.filter((i) => SCORE_LABELS[i.s.trim().toLowerCase()]))
+    {
+        let ability = SCORE_LABELS[lab.s.trim().toLowerCase()];
+        if(scores[ability] != null){continue;}
+        let under = p1.filter((i) => /^\d{1,2}$/.test(i.s.trim()) && i.y > lab.y + 2 && i.y < lab.y + 22 && Math.abs(i.x - lab.x) < 15).sort((a, b) => a.y - b.y)[0];
+        if(under){scores[ability] = parseInt(under.s);}
+    }
+    for(let a of ABILITIES){scores[a] ??= 10;}
+    if(Object.keys(scores).length && Object.values(scores).every((s) => s == 10)){warnings.push("Couldn't find the ability scores on this sheet: check them.");}
+
+    //Proficiency marks: "P Strength" / "O Constitution" (P = proficient, E = expertise, O = not)
+    let saves = {};
+    let skills = {};
+    let entries = [];
+    let markRe = /^([PEO✓✔●○xX])\s+([A-Za-z].*)$/;
+    for(let item of p1)
+    {
+        let m = item.s.trim().match(markRe);
+        if(!m){continue;}
+        let entry = {mark: m[1], text: m[2]};
+        let at = item;
+        while(!/\)/.test(entry.text)) //"O Animal" / "Handling(Wis)": the next line at the same place carries on
+        {
+            let next = p1.find((i) => i != at && Math.abs(i.x - item.x) < 3 && i.y > at.y + 2 && i.y < at.y + 14 && i.s.trim() && !markRe.test(i.s.trim()));
+            if(!next || next.s.trim().length > 25){break;}
+            entry.text += " " + next.s.trim();
+            at = next;
+        }
+        entries.push(entry);
+    }
+    for(let {mark, text} of entries)
+    {
+        let level = /^[PX✓✔●]$/i.test(mark) && mark != "x" ? 1 : /^E$/.test(mark) ? 2 : mark == "X" ? 1 : 0;
+        let bare = text.replace(/\(.*?\)/g, "").trim();
+        let ability = ABILITIES.find((a) => a.toLowerCase() == bare.toLowerCase());
+        if(ability){saves[ability] = level > 0; continue;}
+        let skill = SKILL_NAMES[squash(bare)];
+        if(skill){skills[skill] = level;}
+    }
+    if(entries.length){for(let a of ABILITIES){saves[a] ??= false;}}
+    if(!entries.length){warnings.push("Couldn't find proficiency marks (like \"P Insight\") on this sheet: check saving throws and skills.");}
+
+    let prof = num(lines.map((l) => l.text.match(/^([+-]?\s*\d+)\s*proficiency/i)?.[1] ?? l.text.match(/proficiency(?:\s*bonus)?\s*:?\s*([+-]?\s*\d+)/i)?.[1]).find(Boolean)?.replace(/\s/g, ""), null);
+    let ac = num(valueOf(/^(ac|armou?r\s*class)\s*:?/i), null);
+    let initiative = signed(valueOf(/^initiative\s*:?/i).split(/\s/)[0]);
+    let speedText = valueOf(/^speed\s*:?/i);
+    let speed = num(speedText.match(/(\d+)\s*(ft|feet)?/i)?.[1], null);
+    let hpText = valueOf(/^(hp|hit\s*points)\s*:?/i);
+    let maxHp = num(hpText.match(/\d+\s*\/\s*(\d+)/)?.[1] ?? valueOf(/^(max\s*hp|hp\s*max(imum)?)\s*:?/i) ?? hpText, null);
+
+    let hitDice = [];
+    let hdText = (find(/^total\s*:?\s*\d+\s*d\s*\d+/i)?.text ?? valueOf(/^hit\s*dice\s*:?/i)).replace(/^total\s*:?/i, "");
+    for(let m of hdText.matchAll(/(\d+)\s*d\s*(\d+)/gi))
+    {
+        let row = hitDice.find((h) => h.die == `d${m[2]}`);
+        if(row){row.count += parseInt(m[1]);} else{hitDice.push({die: `d${m[2]}`, count: parseInt(m[1])});}
+    }
+
+    //Attacks: the table under Name / Atk Bonus / Damage, until Money (or the end of the column)
+    let attacks = [];
+    let nameHead = p1.find((i) => i.s.trim() == "Name");
+    let damageHead = nameHead && p1.find((i) => /^damage/i.test(i.s.trim()) && Math.abs(i.y - nameHead.y) < 4);
+    if(nameHead && damageHead)
+    {
+        let bonusHead = p1.find((i) => /^(atk|bonus|to hit)/i.test(i.s.trim()) && Math.abs(i.y - nameHead.y) < 4);
+        let stop = p1.filter((i) => /^(money|equipment|coins)\s*:?$/i.test(i.s.trim()) && i.y > nameHead.y).sort((a, b) => a.y - b.y)[0]?.y ?? Infinity;
+        let left = nameHead.x - 25, right = damageHead.x + 80;
+        let cells = p1.filter((i) => i.s.trim() && i.y > nameHead.y + 14 && i.y < stop - 3 && i.x >= left && i.x < right && !/^bonus$/i.test(i.s.trim()));
+        let column = (i) => i.x >= damageHead.x - 10 ? "damage" : bonusHead && i.x >= bonusHead.x - 10 ? "bonus" : "name";
+        let rows = [];
+        for(let i of [...cells].sort((a, b) => a.y - b.y))
+        {
+            let row = rows[rows.length - 1];
+            if(!row || i.y - row.bottom > Math.max(i.h, 8) * 1.7){row = {bottom: i.y, items: []}; rows.push(row);}
+            row.items.push(i);
+            row.bottom = Math.max(row.bottom, i.y);
+        }
+        for(let row of rows)
+        {
+            let part = (which) => joinWrapped(printLines(row.items.filter((i) => column(i) == which)));
+            let attack = {name: clean(part("name")), bonus: clean(part("bonus")), damage: clean(part("damage"))};
+            if(attack.name){attacks.push(attack);}
+        }
+    }
+
+    //Money: the value under each coin's label ("X" = none)
+    let coins = {};
+    for(let coin of ["cp", "sp", "ep", "gp", "pp"])
+    {
+        let lab = p1.find((i) => i.s.trim().toLowerCase() == coin);
+        let under = lab && p1.filter((i) => i.s.trim() && i.y > lab.y + 3 && i.y < lab.y + 22 && Math.abs(i.x + (i.w || 0) / 2 - lab.x - (lab.w || 0) / 2) < 12)[0];
+        let v = under?.s.trim() ?? "";
+        coins[coin] = /^x$/i.test(v) ? "" : v;
+    }
+
+    //Boxes with a small label under what's written in them (Feats, Ideals, Bonds, Flaws...):
+    //"Tavern Brawler," over "Feats". Written "Label: value" lines (Size: Small, Ki points: 7/7) go to Additional
+    let extras = [];
+    let feats = [];
+    let traits = {};
+    for(let col of columns)
+    {
+        let since = 0;
+        col.forEach((l, n) =>
+        {
+            let box = l.text.match(/^(feats?|personality(\s*traits)?|ideals|bonds|flaws)$/i)?.[1]?.toLowerCase();
+            if(!box){return;}
+            let inside = col.slice(since, n).filter((x) => l.y - x.y < 60 && !/^(requires|prerequisite)s?:?$/i.test(x.text) && !/^[:.\s]*$/.test(x.text));
+            since = n + 1;
+            let plain = [];
+            for(let x of inside)
+            {
+                if(/^[A-Za-z][\w ’']{0,30}:\s*\S/.test(x.text)){extras.push(x.text);}
+                else{plain.push(x.text);}
+            }
+            let value = plain.join(" ").replace(/[,\s]+$/, "").trim();
+            if(!value){return;}
+            if(box.startsWith("feat")){feats.push(...value.split(/\s*,\s*/).filter(Boolean));}
+            else{traits[box.startsWith("personality") ? "personality" : box] = value;}
+        });
+    }
+    for(let l of lines)
+    {
+        if(/^(size|ki points?|sorcery points|darkvision|passive perception)\s*:/i.test(l.text) && !extras.includes(l.text)){extras.push(l.text);}
+    }
+
+    //Proficiencies and Languages: the lines under its heading, in its column
+    let profAndLang = "";
+    let profHead = find(/^(other\s*)?proficiencies\s*(&|and)\s*languages$/i);
+    if(profHead)
+    {
+        let col = columns.find((c) => c.includes(profHead));
+        profAndLang = richList(bulletItems(col.slice(col.indexOf(profHead) + 1)));
+    }
+
+    //Backstory: under its heading, up to the next heading in the column
+    let backstory = "";
+    let storyHead = find(/^(character\s*)?backstory$/i);
+    if(storyHead)
+    {
+        let col = columns.find((c) => c.includes(storyHead));
+        let body = [];
+        for(let l of col.slice(col.indexOf(storyHead) + 1))
+        {
+            if(/^(features\s*(&|and)\s*traits|treasure|allies.*|appearance)$/i.test(l.text)){break;}
+            body.push(l);
+        }
+        backstory = textToRich(printParagraphs(body));
+    }
+
+    //The later pages: the spell page (its own labels), and the rest by column, features in the
+    //first column and equipment in the one headed Equipment
+    let featureLines = [];
+    let equipmentItems = [];
+    let spells = [];
+    let slots = {};
+    let spellClass = "", spellAbility = "";
+    for(let page of pages.slice(1))
+    {
+        let pageText = page.items.map((i) => i.s).join(" ");
+        if(/spells?\s*descriptions?/i.test(pageText) && !/spellcasting\s*(class|ability)/i.test(pageText)){continue;} //Spell write-ups: the spells come from the site's list
+        if(/spellcasting\s*(class|ability)/i.test(pageText) || /\b(lv\.?|level)\s*1\s*:/i.test(pageText))
+        {
+            let items = page.items.filter((i) => i.s.trim());
+            let labelled = (re) => clean(items.map((i) => i.s.match(re)?.[1]).find((v) => v != null) ?? "");
+            spellClass = labelled(/spellcasting\s*class\s*:?\s*(.*)$/i).replace(/^x+$/i, "");
+            let abilityText = labelled(/spellcasting\s*ability\s*:?\s*(.*)$/i).toLowerCase();
+            spellAbility = ABILITIES.find((a) => abilityText.startsWith(a.slice(0, 3).toLowerCase())) ?? "";
+            //Each level's heading ("Cantrips:", "Lv. 1: 3/4"): its spells are the lines under it, in its column, up to the next heading
+            let heads = items.map((i) => ({i, m: i.s.trim().match(/^(?:(cantrips)|(?:lv\.?|level)\s*(\d)\s*(?:st|nd|rd|th)?)\s*:?\s*(?:(\w+)\s*\/\s*(\w+))?/i)})).filter((h) => h.m);
+            for(let {i: head, m} of heads)
+            {
+                let level = m[1] ? 0 : parseInt(m[2]);
+                if(level && /^\d+$/.test(m[4] ?? "")){slots[level] = parseInt(m[4]);}
+                let inColumn = (i) => i.x >= head.x - 6 && i.x < head.x + 150;
+                let next = heads.filter((h) => h.i != head && inColumn(h.i) && h.i.y > head.y).sort((a, b) => a.i.y - b.i.y)[0]?.i.y ?? Infinity;
+                for(let l of printLines(items.filter((i) => i != head && inColumn(i) && i.y > head.y + 3 && i.y < next - 3)))
+                {
+                    let spell = l.text.replace(/^[O●○•]\s*/, "").replace(/[._\s]+$/, "").replace(/^[._\s]+/, "").trim();
+                    if(spell.length > 2 && /[a-z]/i.test(spell)){spells.push({name: clean(spell), level, prepared: false});}
+                }
+            }
+            continue;
+        }
+        let cols = pageColumns(page.items).map((c) => printLines(c));
+        cols.forEach((col, n) =>
+        {
+            let head = col.findIndex((l) => /^equipment$/i.test(l.text));
+            if(head >= 0){equipmentItems.push(...bulletItems(col.slice(head + 1))); return;}
+            if(n == 0){featureLines.push(...col);} //(Read together below, so a feature carried over to the next page stays whole)
+        });
+    }
+    let featureItems = bulletItems(featureLines);
+    //A spell list left as the blank template (no spells, no spellcasting class): no slots either
+    if(!spells.length && !spellClass){slots = {};}
+
+    //Darkvision and the like written under Money on the first page
+    let money = find(/^money\s*:?$/i);
+    if(money)
+    {
+        let col = columns.find((c) => c.includes(money));
+        for(let l of col.slice(col.indexOf(money) + 1))
+        {
+            if(/^(cp|sp|ep|gp|pp|x|\d+)(\s+(cp|sp|ep|gp|pp|x|\d+))*$/i.test(l.text)){continue;}
+            if(/^[●•]/.test(l.text) || l.text.length > 3){let t = l.text.replace(/^[●•]\s*/, ""); if(!extras.includes(t)){extras.push(t);}}
+        }
+    }
+
+    if(!name && Object.values(scores).every((s) => s == 10)){throw new Error("This PDF doesn't look like a character sheet the importer can read.");}
+    warnings.push("This sheet was read from its labels (it isn't a standard sheet): check the import before you save it.");
+
+    let named = (t) => {let m = t.match(/^([^.:]{2,40}[.:])\s*(.*)$/); return m ? `<div><b>${escapeHtml(m[1])}</b> ${escapeHtml(m[2])}</div>` : `<div>${escapeHtml(t)}</div>`;};
+    return {
+        source: "PDF",
+        name, classText: clean(classText), race, level, background, alignment,
+        scores, saves, skills,
+        ac, speed, initiative, maxHp, hitDice, attacks, coins,
+        profAndLang,
+        equipment: richList(equipmentItems.filter((t) => !/^(weapons|melee|ranged|armou?r|misc\.?|tools|clothes)\s*:?$/i.test(t))),
+        features: featureItems.map(named).join(""),
+        additional: [feats.length ? `<div><b>Feats:</b> ${escapeHtml(feats.join(", "))}</div>` : "", ...extras.map(named)].join(""),
+        personality: traits["personality"] ?? "", ideals: traits["ideals"] ?? "", bonds: traits["bonds"] ?? "", flaws: traits["flaws"] ?? "",
+        appearance: "", backstory, allies: "", treasure: "",
+        spellClass, spellAbility, spells, slots, warnings,
+        profBonus: prof ?? Math.ceil(level / 4) + 1
+    };
 }

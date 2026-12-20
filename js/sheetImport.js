@@ -23,7 +23,7 @@
 "use strict";
 import { showPopup, setDoc } from './viMethods.js';
 import { sanitizeRich } from './richText.js';
-import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, fromRoll20Print, isRoll20Print, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
+import { buildStats, fromDndBeyond, isDndBeyond, fromJsonText, fromPdfFields, fromRoll20Print, isRoll20Print, isLabelledSheet, fromLabelledSheet, dndBeyondId, escapeHtml, RICH_FIELDS } from './sheetImportParse.js';
 
 /** The Cloudflare Worker that fetches a public D&D Beyond character (workers/ddb-import-worker.js). */
 export const DDB_RELAY = "https://ddb-import.vitheaxolotl.workers.dev";
@@ -235,7 +235,8 @@ async function readFile(file)
             throw new Error("This PDF is only pictures of the pages, with no text in it (Windows' \"Microsoft Print to PDF\" does this). Print the sheet again and choose \"Save as PDF\" as the printer (Chrome or Edge), or \"Save to PDF\" (Firefox).");
         }
         if(isRoll20Print(pdf.pages, pdf.title)){return fromRoll20Print(pdf.pages, pdf.title);}
-        throw new Error("This PDF isn't a sheet the importer knows: use a fillable 5e character sheet, D&D Beyond's Export to PDF, or a Roll20 sheet printed with \"Save as PDF\".");
+        if(isLabelledSheet(pdf.pages)){return fromLabelledSheet(pdf.pages, pdf.title);} //A homemade sheet (Google Docs / Word) with labels like "Character Name:"
+        throw new Error("This PDF isn't a sheet the importer knows: use a fillable 5e character sheet, D&D Beyond's Export to PDF, a Roll20 sheet printed with \"Save as PDF\", or a sheet with labels like \"Character Name:\", \"AC:\" and \"Hp:\".");
     }
     if(file.size > 20 * 1024 * 1024){throw new Error("That file is too big to be a character sheet.");}
     return fromJsonText(await file.text());
