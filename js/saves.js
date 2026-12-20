@@ -107,6 +107,7 @@ export function askForSaves(request)
     let saved = {...request, targets, at: now};
     if(saved.damage == null){delete saved.damage; delete saved.damageShown;}
     if(saved.damageHurt == null){delete saved.damageHurt;}
+    if(!saved.push){delete saved.push;}
     setDoc(`${PATH}/${id}`, saved);
     //Shown straight away on the caster's own page if they control a target (themselves, a summon), without waiting for the database
     window.wholeChar["Vi"] ??= {};
@@ -244,7 +245,7 @@ function takeDamage(tokenId, amount)
 async function rollSaves(id, r, picked)
 {
     let isSave = /Save$/.test(String(r.ability));
-    let lines = [], shownLines = [], outcomes = [];
+    let lines = [], shownLines = [], outcomes = [], failedIds = [];
     let latest = window.wholeChar?.["Vi"]?.["saveRequests"]?.[id] ?? r;
 
     for(let {tokenId, mod, typed, adv} of picked)
@@ -280,6 +281,7 @@ async function rollSaves(id, r, picked)
         shownLines.push(`<li><b>${esc(nameOf(tokenId))}</b>: ${esc(rolled.replace(/\*\*/g, ""))}, <b>${outcome}</b>${esc(dmgText.replace(/\*\*/g, ""))}${effectLines.length ? `<br><span class="saveFx">${esc(effectLines.join(" "))}</span>` : ""}</li>`);
 
         outcomes.push(saved);
+        if(saved === false){failedIds.push(tokenId);}
         setDoc(`${PATH}/${id}/targets/${tokenId}`, {status: "done", roll: die, total, saved, took});
     }
     if(!lines.length)
@@ -293,5 +295,75 @@ async function rollSaves(id, r, picked)
     let verdict = wins + losses < outcomes.length ? "Results"
         : !losses ? "Success" : !wins ? "Failure"
         : `${wins} success${wins == 1 ? "" : "es"}, ${losses} failure${losses == 1 ? "" : "s"}`;
-    await showPopup({title: `${r.name}: ${verdict}`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup"});
+    //Thunderwave, Gust of Wind: those who failed can be pushed from here
+    let push = r.push && failedIds.length && window.wholeDB?.[r.byToken] ? r.push : null;
+    let choice = await showPopup({title: `${r.name}: ${verdict}`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup",
+        buttons: push ? [{label: `Push ${failedIds.length == 1 ? "" : "them "}${push} ft`, value: "push", primary: true}, {label: "Done", value: null}] : undefined});
+    if(choice == "push")
+    {
+        let moved = pushTokens(failedIds, r.byToken, push);
+        if(moved.length){sendDiscordMessage(`${r.name}: ${moved.join(" ")}`);}
+    }
 }
+
+/* ------------------------------------------------------------------------------------ *
+ *  Pushing (Unarmed Strike's push, Thunderwave, Gust of Wind, a Shove)                  *
+ * ------------------------------------------------------------------------------------ */
+
+const COLUMNS = Array.from({length: 26}, (_, i) => `${i + 1}`);
+const ROWS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
+/** How far the text pushes, in feet ("push it 5 feet away", "pushed 10 feet"), or null. */
+export function pushFeet(text)
+{
+    let m = String(text ?? "").replace(/\{@\w+\s*([^}]*)\}/g, "$1").match(/\bpush(?:es|ed)?\b[^.]{0,60}?(?:up to )?(\d+)\s*(?:feet|ft)/i);
+    return m ? parseInt(m[1]) : null;
+}
+
+/**
+ * Moves each token straight away from `fromId`, one 5-foot square per 5 feet (diagonally when
+ * it's diagonal from them), stopping at the edge of the map. Returns lines for the message.
+ */
+export function pushTokens(ids, fromId, feet)
+{
+    let from = window.wholeDB?.[fromId];
+    let lines = [];
+    let fx = COLUMNS.indexOf(String(from?.xPos)), fy = ROWS.indexOf(String(from?.yPos));
+    for(let id of ids)
+    {
+        let token = window.wholeDB?.[id];
+        let tx = COLUMNS.indexOf(String(token?.xPos)), ty = ROWS.indexOf(String(token?.yPos));
+        if(!token || tx < 0 || ty < 0){continue;}
+        let dx = Math.sign(tx - fx), dy = Math.sign(ty - fy);
+        if(fx < 0 || fy < 0 || (!dx && !dy)){lines.push(`${nameOf(id)}: couldn't tell which way to push (move it by hand).`); continue;}
+        let squares = Math.max(1, Math.floor(feet / 5));
+        let nx = Math.min(25, Math.max(0, tx + dx * squares)), ny = Math.min(25, Math.max(0, ty + dy * squares));
+        let x = COLUMNS[nx], y = ROWS[ny];
+        token.xPos = x; token.yPos = y;
+        setDoc(`currentMap/${id}/xPos`, x);
+        setDoc(`currentMap/${id}/yPos`, y);
+        if(window.wholeChar?.[id]?.["token"]){setDoc(`playerChar/${id}/token/xPos`, x); setDoc(`playerChar/${id}/token/yPos`, y);} //A player's own token copy
+        if(window.wholeSummons?.[id] && typeof window.wholeSummons[id] == "object"){setDoc(`playerChar/Vi/summons/${id}/xPos`, x); setDoc(`playerChar/Vi/summons/${id}/yPos`, y);}
+        let moved = Math.max(Math.abs(nx - tx), Math.abs(ny - ty)) * 5;
+        lines.push(`${nameOf(id)} is pushed ${moved} ft, to ${x}${y}${moved < squares * 5 ? " (the edge of the map)" : ""}.`);
+    }
+    return lines;
+}
+
+/** Asks whether to push the tokens (after a hit or a failed save); pushes and posts it if so. */
+export async function offerPush(ids, fromId, feet, what)
+{
+    ids = ids.filter((id) => window.wholeDB?.[id] && id != fromId);
+    if(!ids.length || !feet){return;}
+    let html = `<p class="saveInfo">${ids.length == 1 ? `Push ${noHtml(nameOf(ids[0]))}` : "Push them"} ${feet} ft away from ${noHtml(nameOf(fromId))}?</p>`
+        + (ids.length > 1 ? ids.map((id) => `<label class="saveWho savePushRow"><input type="checkbox" value="${noHtml(id)}" checked> <b>${noHtml(nameOf(id))}</b></label>`).join("") : "");
+    let picked = ids;
+    let choice = await showPopup({title: what, html, boxClass: "savePopup",
+        buttons: [{label: `Push ${feet} ft`, value: "push", primary: true}, {label: "Not now", value: null}],
+        onOpen: (box) => {for(let tick of box.querySelectorAll(".savePushRow input")){tick.onchange = () => {picked = [...box.querySelectorAll(".savePushRow input:checked")].map((t) => t.value);};}}});
+    if(choice != "push" || !picked.length){return;}
+    let lines = pushTokens(picked, fromId, feet);
+    if(lines.length){sendDiscordMessage(`${what}: ${lines.join(" ")}`);}
+}
+
+function noHtml(t){return esc(t);}

@@ -37,7 +37,7 @@ import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
 import { drinkBonus, actionDone, canAct, drinker } from './drinks.js';
-import { askForSaves, checkSaveRequests, respondToSave } from './saves.js';
+import { askForSaves, checkSaveRequests, respondToSave, pushFeet, offerPush } from './saves.js';
 import { statBlockToSheet } from '../src/statBlock.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
@@ -2409,6 +2409,7 @@ function handleUseAction(targets, manual = null)
     let targetIds = Array.from(targets ?? []).map(tokenIdOf).filter((id) => window.wholeDB?.[id]);
     let useMods = manual ? [] : modsForUse({user: userToken, who: drinker(), name: lastUse, description, isSpell: !!spellLevel});
     let effectNotes = [];
+    let hitIds = []; //Tokens an attack roll hit (for a push)
     for(let u of useMods){for(let n of u.mods.notes ?? []){effectNotes.push(`${u.own ? lastUse : u.name}: you can also ${n}`);}}
     if(!manual && spellLevel && spellLevel != "0"){spendSpellSlot(parseInt(spellLevel) + (upcast[0]?.selectedIndex ?? 0), lastUse);}
     
@@ -2557,7 +2558,7 @@ function handleUseAction(targets, manual = null)
             //Each target's controller gets a popup to roll it (js/saves.js); the damage above is what they take
             if(targetIds.length)
             {
-                askForSaves({name: lastUse, ability: skill, dc: Number.isFinite(toBeat) ? toBeat : null, damage: saveDamage, damageHurt: saveDamageHurt, half: saveHalf,
+                askForSaves({name: lastUse, ability: skill, dc: Number.isFinite(toBeat) ? toBeat : null, damage: saveDamage, damageHurt: saveDamageHurt, half: saveHalf, push: pushFeet(discription),
                     byName: window.player == DM_LOGIN && /^invisible$/i.test(userToken) ? "the DM" : rollerName(), byToken: userToken,
                     effect: {description: discription, duration: entry["duration"] ?? "", concentration: `${entry["concentration"] ?? ""}`},
                     targets: targetIds});
@@ -2857,6 +2858,7 @@ function handleUseAction(targets, manual = null)
                     else if(parseInt(roll) >= parseInt(ac) || critActive())
                     {
                         display += `(Success Hit) ${targets[key].title.split(":")[0]}, `;
+                        hitIds.push(tokenIdOf(targets[key]));
                         fail = false; 
                         let hp = damage.split("**")[1];
                         if(window.wholeChar[targets[key].title.split(":")[0]]){let targe = targets[key].title.split(":")[0]; if(window.wholeChar[targe]["rage"] && !description.includes("{noRage") && !spellLevel){let past = damage.slice(damage.indexOf("**") + 2); past = past.slice(0, damage.indexOf("**")); let hp = Math.floor(parseInt(past)/2); damage = damage.replace(past, `${hp}** (1/2 Rage)`);}}
@@ -2899,6 +2901,7 @@ function handleUseAction(targets, manual = null)
                     else if(parseInt(roll) >= parseInt(ac) || critActive())
                     {
                         display += `(Success Hit) ${targets[key].title.split(":")[0]}, `;
+                        hitIds.push(tokenIdOf(targets[key]));
                         fail = false; 
                         if(window.wholeChar[targets[key].title.split(":")[0]]){let targe = targets[key].title.split(":")[0]; if(window.wholeChar[targe]["rage"] && !description.includes("{noRage") && !spellLevel){let past = damage.slice(damage.indexOf("**") + 2); past = past.slice(0, damage.indexOf("**")); let hp = parseInt(past)/2; damage = damage.replace(past, `${hp}** (1/2 Rage)`);}}
                         handleChangeHp(dealt(tokenIdOf(targets[key]), damage.split("**")[1]), window.wholeDB[targets[key].classList[1]], "-");
@@ -3078,6 +3081,10 @@ function handleUseAction(targets, manual = null)
         else{setDoc(`currentTO/Var/Enemy/${lastUse}`, {"expires" : window.wholeTO["Var"]["currentTurn"] + timeActive, "castOn": window.wholeTO["Var"]["currentTurn"], "id" : lastUse});}
     }
 
+    //A push on a hit (Unarmed Strike, Thunderous Smite...): offered as a button instead of a reminder
+    let pushBy = discription.includes("{@damage") ? (pushFeet(discription) ?? useMods.flatMap((u) => u.mods.notes ?? []).map(pushFeet).find((f) => f)) : null;
+    if(pushBy){effectNotes = effectNotes.filter((n) => !/\bpush/i.test(n));}
+
     //What it leaves behind (Bless on the targets, Hunter's Mark on its target, Shield on you...) and reminders
     if(!manual)
     {
@@ -3089,6 +3096,7 @@ function handleUseAction(targets, manual = null)
     display = display.replaceAll("<li>", "\n- ");
     display = display.replaceAll("</li>", "");
     sendDiscordMessage(display);
+    if(pushBy && hitIds.length){setTimeout(() => offerPush(hitIds, userToken, pushBy, lastUse), 200);}
 }
 
 window.handleUseAction = handleUseAction;
