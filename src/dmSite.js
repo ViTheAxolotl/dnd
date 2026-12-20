@@ -45,22 +45,32 @@ let user;
 
 /* Discord tile: which webhook every page posts to (viMethods.js sendDiscordMessage).
  * playerChar/Vi/discordChannel is "public" (webhook) or "private" (testingWebhook, the default). */
-function showDiscordChannel(button)
+function showDiscordChannel(button, channel)
 {
-    let isPublic = window.top.parent.wholeChar?.["Vi"]?.["discordChannel"] == "public";
+    let isPublic = (channel ?? window.top.parent.wholeChar?.["Vi"]?.["discordChannel"]) == "public";
     button.querySelector("b").textContent = `Discord: ${isPublic ? "Public" : "Private"}`;
     button.querySelector("small").textContent = isPublic ? "Messages Go to the Players' Channel. Click for Private" : "Messages Go to Your Private Channel. Click for Public";
     button.classList.toggle("dmTileOn", isPublic);
 }
 
+/** Reads one value straight from the database (not the dashboard's copy, which this page may not have). */
+async function readValue(path)
+{
+    try{return (await readOnce(path))?.val?.() ?? null;}
+    catch(e){return null;}
+}
+
 async function switchDiscordChannel(button)
 {
-    let vi = window.top.parent.wholeChar?.["Vi"] ?? {};
-    let toPublic = vi["discordChannel"] != "public";
-    if(toPublic && !vi["webhook"]){return showPopup({title: "Discord", message: "There's no public webhook saved (playerChar/Vi/webhook)."});}
-    vi["discordChannel"] = toPublic ? "public" : "private"; //Locally too, so the tile changes straight away
-    await setDoc(`playerChar/Vi/discordChannel`, vi["discordChannel"]);
-    showDiscordChannel(button);
+    let current = await readValue("playerChar/Vi/discordChannel");
+    let toPublic = current != "public";
+    let webhook = await readValue("playerChar/Vi/webhook") ?? window.top.parent.wholeChar?.["Vi"]?.["webhook"];
+    if(toPublic && !webhook){return showPopup({title: "Discord", message: "There's no public webhook saved (playerChar/Vi/webhook)."});}
+    let channel = toPublic ? "public" : "private";
+    let vi = window.top.parent.wholeChar?.["Vi"];
+    if(vi){vi["discordChannel"] = channel;} //Locally too, so messages switch straight away
+    await setDoc(`playerChar/Vi/discordChannel`, channel);
+    showDiscordChannel(button, channel);
 }
 
 /**
@@ -143,6 +153,7 @@ function init()
             case "discord":
                 fiveButtons.push(button);
                 showDiscordChannel(button);
+                watch("playerChar/Vi/discordChannel", (snapshot) => showDiscordChannel(button, snapshot.val() ?? "private")); //Straight from the database
                 button.onclick = () => switchDiscordChannel(button);
                 break;
 
