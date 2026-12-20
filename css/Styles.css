@@ -3447,3 +3447,14 @@ body:not(.embedded) #cover #viewToken.customImg
     object-fit: cover;
     border-radius: 50%;
 }
+
+/* DM site token rows (Manage tokens...): an uploaded picture sits inside the ring like the
+   site's own token art (59/73 of the 12vh ring, 7/73 in), not across the whole ring */
+#story .tokenCard > .tokens.customImg
+{
+    width: calc(12vh * 59 / 73);
+    height: calc(12vh * 59 / 73);
+    left: calc(10px + 12vh * 7 / 73);
+    object-fit: cover;
+    border-radius: 50%;
+}

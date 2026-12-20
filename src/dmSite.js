@@ -228,7 +228,9 @@ function makeToken(key)
     token[2].src = window.top.parent.imgs["borders"][key.border];
     token[2].id = key.border;
     token[2].classList = `tokens ${key.id} border_`;
-    token[3].src = window.top.parent.imgs["tokens"][key.name];
+    token[1].onload = function(){if(this.naturalWidth != 73 || this.naturalHeight != 73){this.classList.add("customImg");}}; //An uploaded picture sits inside the ring (Styles.css)
+    token[3].src = returnHpImage(key.maxHp, key.tempHp, key.currentHp) ?? ""; //Its HP bar (this was a second copy of the picture, drawn over the ring)
+    token[3].onerror = function(){this.style.visibility = "hidden";};
     token[3].id = "hp";
     token[3].classList = `tokens ${key.name} hp`;
     token[2].onclick = handleDeleteOrEdit;
