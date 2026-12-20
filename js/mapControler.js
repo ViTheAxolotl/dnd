@@ -2111,6 +2111,18 @@ async function searchLookup()
     let isSpell = kind == "spell";
     if(term.length < 3){searchNote("Type at least 3 letters, then press Enter to look it up.", true); return;}
 
+    //Exactly the name of something on the other side (Spells / Abilities) and not this one:
+    //show it there ("rage" on the spells opens the Rage ability). Only what's in the site's own
+    //lists counts (not ones picked from another website), so a homebrew ability that shares a
+    //spell's name stays where it is.
+    let exactIn = (lists) => Object.values(lists ?? {}).some((list) => Object.entries(list ?? {}).some(([key, entry]) => key != "hold" && key.toLowerCase() == lower && !entry?.source));
+    let otherToggle = document.querySelector(`#actions .secondMenu[name="${isSpell ? "ability" : "spells"}"]`);
+    if(otherToggle && !exactIn(isSpell ? window.wholeSpells : window.wholeActions) && exactIn(isSpell ? window.wholeActions : window.wholeSpells))
+    {
+        otherToggle.click(); //Searches that side and opens the level / tab that has it
+        return;
+    }
+
     let all = isSpell ? window.wholeSpells : window.wholeActions;
     let here = all?.[(isSpell ? spellLevel : curClass) ?? ""] ?? {};
     if(Object.keys(here).some((key) => key.toLowerCase().includes(lower))){searchNote(""); return;} //Already showing
@@ -2124,15 +2136,6 @@ async function searchLookup()
     {
         found = {group: elsewhere[0], name: Object.keys(elsewhere[1]).find((key) => key.toLowerCase().includes(lower))};
         note = `Found ${found.name} in ${isSpell ? (found.group == "0" ? "Cantrips" : `Lvl ${found.group}`) : found.group}.`;
-    }
-
-    //Enter on Abilities: no ability has it, but it's exactly the name of a spell in the site's list
-    //(not one picked from another website): show that spell. A homebrew ability that shares a
-    //spell's name is found above first, so it stays.
-    else if(!isSpell && Object.values(window.wholeSpells ?? {}).some((list) => Object.entries(list ?? {}).some(([key, entry]) => key != "hold" && key.toLowerCase() == lower && !entry?.source)) && document.querySelector('#actions .secondMenu[name="spells"]'))
-    {
-        document.querySelector('#actions .secondMenu[name="spells"]').click(); //Searches the spells and opens its level
-        return;
     }
 
     else
