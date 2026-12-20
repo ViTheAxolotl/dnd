@@ -24,7 +24,7 @@ const INLINE_LABEL = /\s+(?=(?:casting time|cast time|range(?:\/area)?|component
 //A duration followed by the spell's text on the same line
 const DURATION_START = /^((?:concentration,?\s*)?(?:instantaneous|special|permanent|until dispelled(?: or triggered)?|(?:up to )?(?:\d+|one|an?) (?:rounds?|minutes?|hours?|days?|years?|turns?)))(?:\s+(.+))?$/i;
 //Lines from here on are about the spell, not part of it (class lists, sources, tags)
-const SPELL_END = /^(classes|subclasses|feats|source|spell lists?|available for|(?:spell )?tags|backgrounds|races|species|optional\/variant classes)\b\s*[:.]?/i;
+const SPELL_END = /^(?:(classes|subclasses|feats|source|spell lists?|available for|(?:spell )?tags|backgrounds|races|species|optional\/variant classes|customize$)\b\s*[:.]?|class\s*:)/i;
 const LEVEL_WORDS = {cantrip: "0", "1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "5th": "5", "6th": "6", "7th": "7", "8th": "8", "9th": "9"};
 
 /** "[Cylinder](https://...)" -> "Cylinder", **bold** -> bold, and nothing that could run as HTML. */
@@ -155,7 +155,8 @@ export function parseSpellText(raw)
 
         //"Casting Time: Action", or "CASTING TIME" with the value on the next line. A label still
         //counts after the text has started if its box is empty and the line is short.
-        let keyed = line.match(/^([A-Za-z /]+?)\s*:\s*(.*)$/);
+        let keyed = line.match(/^([A-Za-z /]+?)\s*:\s*(.*)$/) ?? line.match(/^([A-Za-z /]+?)\t+(.*)$/); //"Range: 60 feet", or "Range⇥60 feet" (a table)
+        if(body.length == 0 && /^(legacy|reprinted.*|spell|spell details)$/i.test(line)){continue;} //Badges and headings around the name
         let label = (keyed ? keyed[1] : line).trim().toLowerCase();
         let key = SPELL_LABELS[label];
         if(key && (body.length == 0 || (key != "skip" && !out[key] && line.length < 80)))
@@ -211,6 +212,10 @@ export function parseSpellText(raw)
     }
 
     if(/\D/.test(out.level)){out.level = levelFrom(out.level);} //"4th" from a LEVEL line
+    let calm = (text) => text && text == text.toUpperCase() && /[A-Z]{2}/.test(text) ? text.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) : text;
+    out.name = calm(out.name); //"ASTRAL FLOOD" (D&D Beyond's character sheet) -> "Astral Flood"
+    out.school = calm(out.school);
+    out.range = out.range.replace(/\(\s+/g, "(").replace(/\s+\)/g, ")"); //"Self (30 ft. )" (a picture was there) -> "Self (30 ft.)"
     out.castTime = castTimeText(out.castTime);
     out.components = componentsText(out.components);
     out.description = codeSpellText(body.filter((l, n) => l != "" || body[n - 1] != "").join("\n"), higher, out.level);
