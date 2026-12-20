@@ -99,6 +99,7 @@ export function askForSaves(request)
     for(let t of request.targets){targets[t] = {status: "pending"};}
     let saved = {...request, targets, at: now};
     if(saved.damage == null){delete saved.damage; delete saved.damageShown;}
+    if(saved.damageHurt == null){delete saved.damageHurt;}
     setDoc(`${PATH}/${id}`, saved);
     //Shown straight away on the caster's own page if they control a target (themselves, a summon), without waiting for the database
     window.wholeChar["Vi"] ??= {};
@@ -174,7 +175,7 @@ async function savePopup(id, r, ticked, others)
     let box = null;
     try
     {
-        let dmg = r.damage != null ? `<p class="saveInfo">Damage rolled: <b>${r.damage}</b>${r.half ? ` (half on a success: <b>${Math.floor(r.damage / 2)}</b>)` : " (none on a success)"}</p>` : "";
+        let dmg = r.damage != null ? `<p class="saveInfo">Damage rolled: <b>${r.damage}</b>${r.damageHurt != null ? `, or <b>${r.damageHurt}</b> if already hurt` : ""}${r.half ? ` (half on a success)` : " (none on a success)"}</p>` : "";
         let html = `<p class="saveInfo">Cast by ${esc(r.byName ?? "?")}: roll a <b>${esc(rollLabel(r.ability))}</b>, DC <b>${r.dc ?? "?"}</b>.</p>${dmg}
             <div class="saveHead"><span>Rolling</span><span>Modifier</span><span></span></div>
             ${ticked.map((t) => rowHtml(t, r, true)).join("")}
@@ -252,9 +253,13 @@ async function rollSaves(id, r, picked)
         let total = die + mod + fx.total + drunk;
         let saved = r.dc != null ? total >= r.dc : null;
         let took = 0;
-        if(r.damage != null && saved !== null)
+        //Toll the Dead: the bigger roll against a token that's already below its max HP
+        let token = window.wholeDB?.[tokenId];
+        let hurt = r.damageHurt != null && (num(token?.currentHp) ?? 0) < (num(token?.maxHp) ?? 0);
+        let damage = hurt ? r.damageHurt : r.damage;
+        if(damage != null && saved !== null)
         {
-            took = saved ? (r.half ? Math.floor(r.damage / 2) : 0) : r.damage;
+            took = saved ? (r.half ? Math.floor(damage / 2) : 0) : damage;
             if(targetMods(tokenId).resist == "all" && took){took = Math.floor(took / 2);}
             takeDamage(tokenId, took);
         }
@@ -262,7 +267,7 @@ async function rollSaves(id, r, picked)
 
         let rolled = `${adv ? `${adv == "adv" ? "Advantage" : "Disadvantage"} (${first}, ${second}) ` : ""}${die}${signed(mod)}${fx.shown ? ` ${fx.shown}` : ""}${drunk ? ` +${drunk} (drinks)` : ""} = **${total}**`;
         let outcome = saved === null ? "" : saved ? "saved" : "failed";
-        let dmgText = r.damage != null && saved !== null ? (took ? `, takes **${took}** damage` : ", no damage") : "";
+        let dmgText = damage != null && saved !== null ? (took ? `, takes **${took}** damage${hurt ? " (already hurt)" : ""}` : ", no damage") : "";
         lines.push(`${nameOf(tokenId)}: ${rolled}, ${outcome}${dmgText}.${effectLines.length ? ` ${effectLines.join(" ")}` : ""}`);
         shownLines.push(`<li><b>${esc(nameOf(tokenId))}</b>: ${esc(rolled.replace(/\*\*/g, ""))}, <b>${outcome}</b>${esc(dmgText.replace(/\*\*/g, ""))}${effectLines.length ? `<br><span class="saveFx">${esc(effectLines.join(" "))}</span>` : ""}</li>`);
 

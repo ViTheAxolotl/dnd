@@ -2527,7 +2527,7 @@ function handleUseAction(targets, manual = null)
             if(bonuses.length){display += `\nTheir ${skill.replace(/Save$/, "")} save bonus: ${bonuses.join(", ")}`;}
 
             //The damage, rolled once for every target (half on a successful save when the spell says so)
-            let saveDamage = null, saveHalf = false;
+            let saveDamage = null, saveHalf = false, saveDamageHurt = null;
             if(/\{@save\s+\d+d\d+/.test(description) || (castUp && /\d+d\d+/.test(castUp)))
             {
                 let dice;
@@ -2544,12 +2544,20 @@ function handleUseAction(targets, manual = null)
                 saveHalf = /\bhalf\b[^.]{0,40}(?:damage|success)/i.test(description);
                 if(Number.isFinite(total)){saveDamage = Math.max(0, total);}
                 if(saveHalf && Number.isFinite(total)){display += `(half on a successful save: **${Math.floor(total / 2)}**)`;}
+                //Toll the Dead: bigger dice against a target that's already hurt ("or d12 if damaged"), rolled now too
+                let hurt = description.match(/\b\d*d(\d+)s?(?:\s+(?:\w+\s+){0,2}?(?:damage|instead))?,?\s+if (?:it(?:'s| is) |the target (?:is )?)?(?:damaged|hurt|missing any of its hit points)/i) ?? description.match(/missing any of its hit points[^.]{0,60}?\bd(\d+)\b/i);
+                if(hurt && parseInt(hurt[1]) != parseInt(dice[1]))
+                {
+                    let rolledHurt = diceRoller(dice[0], hurt[1], dice[2], "message");
+                    let totalHurt = parseInt(rolledHurt.match(/\*\*(-?\d+)\*\*/)?.[1]);
+                    if(Number.isFinite(totalHurt)){saveDamageHurt = Math.max(0, totalHurt); display += `\nIf already hurt (d${hurt[1]}s):${rolledHurt}`;}
+                }
             }
 
             //Each target's controller gets a popup to roll it (js/saves.js); the damage above is what they take
             if(targetIds.length)
             {
-                askForSaves({name: lastUse, ability: skill, dc: Number.isFinite(toBeat) ? toBeat : null, damage: saveDamage, half: saveHalf,
+                askForSaves({name: lastUse, ability: skill, dc: Number.isFinite(toBeat) ? toBeat : null, damage: saveDamage, damageHurt: saveDamageHurt, half: saveHalf,
                     byName: window.player == DM_LOGIN && /^invisible$/i.test(userToken) ? "the DM" : rollerName(), byToken: userToken,
                     effect: {description: discription, duration: entry["duration"] ?? "", concentration: `${entry["concentration"] ?? ""}`},
                     targets: targetIds});
