@@ -188,14 +188,15 @@ async function savePopup(id, r, ticked, others)
             ${ticked.map((t) => rowHtml(t, r, true)).join("")}
             ${others.length ? `<details class="saveOthers"${others.length <= 4 || !ticked.length ? " open" : ""}><summary>Not targeted (${others.length}): tick to roll for them too</summary>${others.map((t) => rowHtml(t, r, false)).join("")}</details>` : ""}
             <p class="saveNote">A blank modifier is saved to that sheet for next time.</p>
-            <p class="trackerError" id="saveError"></p>
-            <button class="popupPrimary saveRollBtn">Roll ${ticked.length + others.length > 1 ? "saves" : "the save"}</button>`;
+            <p class="trackerError" id="saveError"></p>`;
         let result = await showPopup({title: r.name, html, boxClass: "savePopup", stayOpen: true,
-            buttons: [{label: "Later", value: null}],
+            buttons: [{label: ticked.length + others.length > 1 ? "Roll saves" : "Roll the save", value: "roll", primary: true}, {label: "Later", value: null}],
             onOpen: (b, close) =>
             {
                 box = b;
-                box.querySelector(".saveRollBtn").onclick = () =>
+                let rollBtn = box.querySelector(".popupButtons .popupPrimary");
+                rollBtn.classList.add("saveRollBtn");
+                rollBtn.onclick = () =>
                 {
                     let rows = [...box.querySelectorAll(".saveRow")].filter((row) => row.querySelector(".saveTick").checked);
                     let error = box.querySelector("#saveError");

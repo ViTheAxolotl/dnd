@@ -3338,10 +3338,12 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 
 /* ---- Save popup (js/saves.js): everyone a save targets that this person rolls for ---- */
 .savePopup .saveInfo { margin: 4px 0; text-align: center; }
-.saveHead, .saveRow { display: grid; grid-template-columns: 1fr 6.5em 8.5em; gap: 6px; align-items: center; }
+.saveHead, .saveRow { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em 8.5em; gap: 6px; align-items: center; }
+@media (max-width: 600px) { .saveHead, .saveRow { grid-template-columns: minmax(0, 1fr) 4.2em 6.8em; } .saveRow select { font-size: .85rem; padding-left: 4px; padding-right: 4px; } }
 .saveHead { font-size: .8rem; opacity: .7; margin-top: 8px; text-align: left; }
 .saveRow { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.08); text-align: left; }
-.saveWho { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.saveWho { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.saveWho input { flex: none; margin: 0; }
 .saveRow input.saveMod { width: 100%; box-sizing: border-box; margin: 0; text-align: center; }
 .saveRow select { width: 100%; margin: 0; }
 .saveRow input.saveMissing { outline: 2px solid #ff8a80; }
@@ -3349,7 +3351,8 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .saveOthers { margin: 10px 0 0; text-align: left; }
 .saveOthers summary { cursor: pointer; font-size: .9rem; }
 .saveNote { font-size: .8rem; opacity: .7; text-align: center; margin: 8px 0 0; }
-.saveRollBtn { display: block; margin: 8px auto 0; width: auto; padding: 6px 22px; }
+.savePopup .popupButtons { display: flex; flex-direction: row; justify-content: center; gap: 10px; }
+.savePopup .popupButtons button { flex: 1 1 0; width: auto; min-width: 0; max-width: 14em; margin: 0; }
 .saveResults { text-align: left; margin: 0; padding-left: 1.2em; }
 .saveResults li { margin: 4px 0; }
 
