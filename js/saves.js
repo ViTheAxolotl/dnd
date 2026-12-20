@@ -1,0 +1,274 @@
+/**
+ * saves.js — saving throws (and checks) asked for by a spell or ability with {@save}.
+ *
+ * Casting it (mapControler.js handleUseAction) rolls the damage once and saves a request:
+ *   playerChar/Vi/saveRequests/<id> {name, ability ("DexteritySave", or a skill for a check), dc,
+ *     damage (rolled at the cast, or null), damageShown, half (half damage on a success), byName,
+ *     byToken, effect: {description, duration, concentration}, targets: {<token>: {status, ...}}, at}
+ * Whoever controls a target gets a popup: the DM for monsters and anything else, a player for their
+ * own character and their summons (tokens whose status starts with their name). One popup lists all
+ * of that person's targets with the modifier each adds; a blank one has to be filled in, and is
+ * saved to that token's sheet for next time. Rolling it rolls every save (with Bless / Bane and the
+ * like from js/effects.js), deals the full damage, half or none, adds the spell's lasting effects to
+ * those who failed, and posts the results.
+ * Response (the {@respond} action, or rolling the asked-for save from the dice roller or the sheet)
+ * opens the same popup for the latest request, with the person's other tokens too, so a token the
+ * caster forgot to target can still roll.
+ */
+import { setDoc, deleteDoc, showPopup, sendDiscordMessage, campaignPlayers, DM_LOGIN } from './viMethods.js';
+import { saveBonus, applyOnFail, targetMods, nameOf } from './effects.js';
+import { drinkBonus } from './drinks.js';
+
+const PATH = "playerChar/Vi/saveRequests";
+const AUTO_POPUP_FOR = 30 * 60 * 1000; //Requests older than this don't pop up by themselves (Response still opens them)
+const KEEP_FOR = 12 * 60 * 60 * 1000;
+const ABILITIES = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const num = (v) => {let n = parseInt(String(v ?? "").replace(/\s+/g, "")); return Number.isFinite(n) ? n : null;};
+const signed = (n) => `${n >= 0 ? "+" : ""}${n}`;
+
+let shown = new Set(); //Requests already shown to this person (so each pops up once)
+let open = false;
+
+/** "DexteritySave" -> "Dexterity save", "Perception" -> "Perception check". */
+export function rollLabel(ability)
+{
+    let a = String(ability ?? "");
+    if(/Save$/.test(a)){return `${a.replace(/Save$/, "")} save`;}
+    return a && a != "unknown" ? `${a} check` : "save";
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Who controls a token, and its sheet                                                  *
+ * ------------------------------------------------------------------------------------ */
+
+const players = () => [...new Set(Object.values(campaignPlayers ?? {}))].filter((c) => c && c != DM_LOGIN);
+
+/** The character (login's character name) that rolls for a token: a player for their own token and summons, else the DM. */
+export function controllerOf(tokenId)
+{
+    let list = players();
+    if(list.includes(tokenId)){return tokenId;}
+    let title = String(window.wholeDB?.[tokenId]?.["title"] ?? "");
+    let first = title.split(":").pop().split(",")[0].trim();
+    if(list.includes(first)){return first;}
+    return DM_LOGIN;
+}
+
+const iControl = (tokenId) => window.player == DM_LOGIN ? controllerOf(tokenId) == DM_LOGIN : controllerOf(tokenId) == window.player;
+
+/** The tokens this person can roll for (theirs and their summons; the DM's monsters). */
+function myTokens()
+{
+    return Object.keys(window.wholeDB ?? {}).filter((id) => !["invisible", "map", "spawnPoint"].includes(id) && window.wholeDB[id]?.["currentHp"] != null && iControl(id));
+}
+
+/** Where the token's sheet is: a player's character, or the token's own (monster) sheet. */
+function sheetOf(tokenId)
+{
+    if(window.wholeChar?.[tokenId]?.["stats"] && players().includes(tokenId)){return {stats: window.wholeChar[tokenId]["stats"], path: `playerChar/${tokenId}/stats`, key: tokenId};}
+    if(window.wholeChar?.[tokenId]?.["stats"] && !window.wholeDB?.[tokenId]?.["stats"]){return {stats: window.wholeChar[tokenId]["stats"], path: `playerChar/${tokenId}/stats`, key: tokenId};}
+    return {stats: window.wholeDB?.[tokenId]?.["stats"] ?? {}, path: `currentMap/${tokenId}/stats`, key: `@${tokenId}`};
+}
+
+/** The modifier on the sheet for this roll ("" if there isn't one), and a hint (the ability modifier) for a blank. */
+function modifierFor(tokenId, ability)
+{
+    let stats = sheetOf(tokenId).stats;
+    let value = stats?.[ability];
+    let have = num(value) != null ? signed(num(value)) : "";
+    let base = ABILITIES.find((a) => String(ability).startsWith(a));
+    let hint = base && num(stats?.[base]) != null ? `${signed(num(stats[base]))} (${base.slice(0, 3)})` : "e.g. +2";
+    return {have, hint};
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Asking for it (at the cast)                                                          *
+ * ------------------------------------------------------------------------------------ */
+
+/** Saves a new request; returns its id. Old ones are cleared out. */
+export function askForSaves(request)
+{
+    let now = Date.now();
+    for(let [id, r] of Object.entries(window.wholeChar?.["Vi"]?.["saveRequests"] ?? {}))
+    {
+        if(!(now - (r?.at ?? 0) < KEEP_FOR)){deleteDoc(`${PATH}/${id}`);}
+    }
+    let id = `${now}`;
+    let targets = {};
+    for(let t of request.targets){targets[t] = {status: "pending"};}
+    let saved = {...request, targets, at: now};
+    if(saved.damage == null){delete saved.damage; delete saved.damageShown;}
+    setDoc(`${PATH}/${id}`, saved);
+    //Shown straight away on the caster's own page if they control a target (themselves, a summon), without waiting for the database
+    window.wholeChar["Vi"] ??= {};
+    window.wholeChar["Vi"]["saveRequests"] = {...(window.wholeChar["Vi"]["saveRequests"] ?? {}), [id]: saved};
+    setTimeout(checkSaveRequests, 300);
+    return id;
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  The popup                                                                            *
+ * ------------------------------------------------------------------------------------ */
+
+/** Called whenever the characters change: pops up any new request with targets this person rolls for. */
+export function checkSaveRequests()
+{
+    if(open){return;}
+    let now = Date.now();
+    let requests = Object.entries(window.wholeChar?.["Vi"]?.["saveRequests"] ?? {}).sort((a, b) => (a[1]?.at ?? 0) - (b[1]?.at ?? 0));
+    for(let [id, r] of requests)
+    {
+        if(shown.has(id) || !(now - (r?.at ?? 0) < AUTO_POPUP_FOR)){continue;}
+        let mine = Object.entries(r.targets ?? {}).filter(([t, s]) => s?.status == "pending" && window.wholeDB?.[t] && iControl(t)).map(([t]) => t);
+        if(!mine.length){continue;}
+        shown.add(id);
+        savePopup(id, r, mine, []);
+        return;
+    }
+}
+
+/** Response: the latest request, with this person's targets ticked and their other tokens to add. */
+export async function respondToSave()
+{
+    let requests = Object.entries(window.wholeChar?.["Vi"]?.["saveRequests"] ?? {}).sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0));
+    let [id, r] = requests[0] ?? [];
+    if(!r || !(Date.now() - (r.at ?? 0) < KEEP_FOR))
+    {
+        return showPopup({title: "Response", message: "There's no save or check to answer right now."});
+    }
+    if(open){return;}
+    shown.add(id);
+    let pending = Object.entries(r.targets ?? {}).filter(([t, s]) => s?.status == "pending" && window.wholeDB?.[t]).map(([t]) => t);
+    let ticked = window.player == DM_LOGIN ? pending : pending.filter(iControl);
+    let done = new Set(Object.entries(r.targets ?? {}).filter(([, s]) => s?.status == "done").map(([t]) => t));
+    let others = myTokens().filter((t) => !ticked.includes(t) && !done.has(t));
+    if(!ticked.length && !others.length)
+    {
+        return showPopup({title: `Response: ${r.name}`, message: "Everyone you roll for has already rolled for this one."});
+    }
+    savePopup(id, r, ticked, others);
+}
+
+function rowHtml(tokenId, r, ticked)
+{
+    let {have, hint} = modifierFor(tokenId, r.ability);
+    let effects = saveBonusNames(tokenId, r.ability);
+    return `<div class="saveRow" data-token="${esc(tokenId)}">
+        <label class="saveWho"><input type="checkbox" class="saveTick"${ticked ? " checked" : ""}> <b>${esc(nameOf(tokenId))}</b>${effects ? ` <span class="saveFx">(${esc(effects)})</span>` : ""}</label>
+        <input type="text" class="saveMod${have ? "" : " saveBlank"}" value="${esc(have)}" placeholder="${esc(hint)}" inputmode="numeric" autocomplete="off" title="What ${esc(nameOf(tokenId))} adds to the roll">
+        <select class="saveAdv"><option value="">Normal</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option></select>
+    </div>`;
+}
+
+function saveBonusNames(tokenId, ability)
+{
+    let isSave = /Save$/.test(String(ability));
+    return (window.wholeDB?.[tokenId]?.["effects"] ? Object.values(window.wholeDB[tokenId]["effects"]) : [])
+        .filter((e) => isSave ? e?.mods?.save : e?.mods?.check).map((e) => `${e.name} ${isSave ? e.mods.save : e.mods.check}`).join(", ");
+}
+
+async function savePopup(id, r, ticked, others)
+{
+    open = true;
+    let box = null;
+    try
+    {
+        let dmg = r.damage != null ? `<p class="saveInfo">Damage rolled: <b>${r.damage}</b>${r.half ? ` (half on a success: <b>${Math.floor(r.damage / 2)}</b>)` : " (none on a success)"}</p>` : "";
+        let html = `<p class="saveInfo">Cast by ${esc(r.byName ?? "?")}: roll a <b>${esc(rollLabel(r.ability))}</b>, DC <b>${r.dc ?? "?"}</b>.</p>${dmg}
+            <div class="saveHead"><span>Rolling</span><span>Modifier</span><span></span></div>
+            ${ticked.map((t) => rowHtml(t, r, true)).join("")}
+            ${others.length ? `<details class="saveOthers"${others.length <= 4 || !ticked.length ? " open" : ""}><summary>Not targeted (${others.length}): tick to roll for them too</summary>${others.map((t) => rowHtml(t, r, false)).join("")}</details>` : ""}
+            <p class="saveNote">A blank modifier is saved to that sheet for next time.</p>
+            <p class="trackerError" id="saveError"></p>
+            <button class="popupPrimary saveRollBtn">Roll ${ticked.length + others.length > 1 ? "saves" : "the save"}</button>`;
+        let result = await showPopup({title: r.name, html, boxClass: "savePopup", stayOpen: true,
+            buttons: [{label: "Later", value: null}],
+            onOpen: (b, close) =>
+            {
+                box = b;
+                box.querySelector(".saveRollBtn").onclick = () =>
+                {
+                    let rows = [...box.querySelectorAll(".saveRow")].filter((row) => row.querySelector(".saveTick").checked);
+                    let error = box.querySelector("#saveError");
+                    if(!rows.length){error.textContent = "Tick who's rolling."; return;}
+                    let picked = [];
+                    for(let row of rows)
+                    {
+                        let input = row.querySelector(".saveMod");
+                        let mod = num(input.value);
+                        input.classList.toggle("saveMissing", mod == null);
+                        if(mod == null){error.textContent = `Fill in ${nameOf(row.dataset.token)}'s modifier.`; input.focus(); return;}
+                        picked.push({tokenId: row.dataset.token, mod, typed: input.value.trim(), adv: row.querySelector(".saveAdv").value});
+                    }
+                    close(picked);
+                };
+            }});
+        if(Array.isArray(result) && result.length){await rollSaves(id, r, result);}
+    }
+    finally
+    {
+        open = false;
+        setTimeout(checkSaveRequests, 100);
+    }
+}
+
+/* ------------------------------------------------------------------------------------ *
+ *  Rolling them                                                                         *
+ * ------------------------------------------------------------------------------------ */
+
+const d20 = () => Math.floor(Math.random() * 20) + 1;
+
+/** Takes damage: temporary hit points first, never below 0 HP. */
+function takeDamage(tokenId, amount)
+{
+    let token = window.wholeDB?.[tokenId];
+    if(!token || !(amount > 0)){return;}
+    let temp = num(token.tempHp) ?? 0, hp = num(token.currentHp) ?? 0;
+    let fromTemp = Math.min(temp, amount);
+    token.tempHp = `${temp - fromTemp}`;
+    token.currentHp = `${Math.max(0, hp - (amount - fromTemp))}`;
+    setDoc(`currentMap/${tokenId}/tempHp`, token.tempHp);
+    setDoc(`currentMap/${tokenId}/currentHp`, token.currentHp);
+}
+
+async function rollSaves(id, r, picked)
+{
+    let isSave = /Save$/.test(String(r.ability));
+    let lines = [], shownLines = [];
+    let latest = window.wholeChar?.["Vi"]?.["saveRequests"]?.[id] ?? r;
+
+    for(let {tokenId, mod, typed, adv} of picked)
+    {
+        if(latest.targets?.[tokenId]?.status == "done"){continue;} //Someone else already rolled it
+        //A new or changed modifier goes on the sheet for next time
+        let sheet = sheetOf(tokenId);
+        if(num(sheet.stats?.[r.ability]) !== mod){setDoc(`${sheet.path}/${r.ability}`, signed(mod)); if(sheet.stats){sheet.stats[r.ability] = signed(mod);}}
+
+        let first = d20(), second = adv ? d20() : null;
+        let die = adv == "adv" ? Math.max(first, second) : adv == "dis" ? Math.min(first, second) : first;
+        let fx = saveBonus(tokenId, isSave);
+        let drunk = drinkBonus(sheet.key) || 0;
+        let total = die + mod + fx.total + drunk;
+        let saved = r.dc != null ? total >= r.dc : null;
+        let took = 0;
+        if(r.damage != null && saved !== null)
+        {
+            took = saved ? (r.half ? Math.floor(r.damage / 2) : 0) : r.damage;
+            if(targetMods(tokenId).resist == "all" && took){took = Math.floor(took / 2);}
+            takeDamage(tokenId, took);
+        }
+        let effectLines = saved === false && r.effect ? applyOnFail({tokenId, entry: {name: r.name, ...r.effect}, by: r.byToken ?? "", byName: r.byName ?? ""}) : [];
+
+        let rolled = `${adv ? `${adv == "adv" ? "Advantage" : "Disadvantage"} (${first}, ${second}) ` : ""}${die}${signed(mod)}${fx.shown ? ` ${fx.shown}` : ""}${drunk ? ` +${drunk} (drinks)` : ""} = **${total}**`;
+        let outcome = saved === null ? "" : saved ? "saved" : "failed";
+        let dmgText = r.damage != null && saved !== null ? (took ? `, takes **${took}** damage` : ", no damage") : "";
+        lines.push(`${nameOf(tokenId)}: ${rolled}, ${outcome}${dmgText}.${effectLines.length ? ` ${effectLines.join(" ")}` : ""}`);
+        shownLines.push(`<li><b>${esc(nameOf(tokenId))}</b>: ${esc(rolled.replace(/\*\*/g, ""))}, <b>${outcome}</b>${esc(dmgText.replace(/\*\*/g, ""))}${effectLines.length ? `<br><span class="saveFx">${esc(effectLines.join(" "))}</span>` : ""}</li>`);
+
+        setDoc(`${PATH}/${id}/targets/${tokenId}`, {status: "done", roll: die, total, saved, took});
+    }
+    if(!lines.length){return;}
+    sendDiscordMessage(`${r.name} (${rollLabel(r.ability)}, DC ${r.dc ?? "?"}, cast by ${r.byName ?? "?"}):\n${lines.join("\n")}`);
+    await showPopup({title: `${r.name}: results`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup"});
+}

@@ -37,6 +37,7 @@ import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
 import { drinkBonus, actionDone, canAct, drinker } from './drinks.js';
+import { askForSaves, checkSaveRequests, respondToSave } from './saves.js';
 import { statBlockToSheet } from '../src/statBlock.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
@@ -132,7 +133,7 @@ export function setWholeCharCont(data)
     showSlotBar();
     showTrackers();
     showEffects();
-    if(!firstRun){showControlledName(data);}
+    if(!firstRun){showControlledName(data); checkSaveRequests();}
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
 
@@ -2386,22 +2387,12 @@ function handleUseAction(targets, manual = null)
     let listOf;
     let lastUse;
 
-    if(manual)
-    {
-        switch(manual)
-        {
-            case "{@respond}":
-                db = window.wholeActions;
-                listOf = db["Misc"]; lastUse = "Response";
-                break;
-        }
-    }
+    //Answering a save (Response, or rolling the asked-for save): the save popup (js/saves.js)
+    if(manual == "{@respond}"){respondToSave(); return;}
 
-    else
-    {
-        if(spellLevel){listOf = db[spellLevel]; lastUse = lastSpell;}
-        else{listOf = db[curClass]; lastUse = lastAbility;}
-    }
+    if(spellLevel){listOf = db[spellLevel]; lastUse = lastSpell;}
+    else{listOf = db[curClass]; lastUse = lastAbility;}
+    if(String(listOf?.[lastUse]?.["description"] ?? "").includes("{@respond}")){respondToSave(); return;}
 
     let description = richToCodes(listOf[lastUse]["description"]); //Plain text with roll codes, even if written with formatting
     let entry = listOf[lastUse];
@@ -2500,7 +2491,7 @@ function handleUseAction(targets, manual = null)
             if(description.includes("{@skill")) //Get the skill check
             {
                 skill = description.slice(description.indexOf("{@skill"));
-                skill = skill.slice(7, skill.indexOf("}"));
+                skill = skill.slice(7, skill.indexOf("}")).trim();
             }
 
             else //search for what to check
@@ -2536,6 +2527,7 @@ function handleUseAction(targets, manual = null)
             if(bonuses.length){display += `\nTheir ${skill.replace(/Save$/, "")} save bonus: ${bonuses.join(", ")}`;}
 
             //The damage, rolled once for every target (half on a successful save when the spell says so)
+            let saveDamage = null, saveHalf = false;
             if(/\{@save\s+\d+d\d+/.test(description) || (castUp && /\d+d\d+/.test(castUp)))
             {
                 let dice;
@@ -2549,126 +2541,22 @@ function handleUseAction(targets, manual = null)
                 let rolled = diceRoller(dice[0], dice[1], dice[2], "message");
                 let total = parseInt(rolled.match(/\*\*(-?\d+)\*\*/)?.[1]);
                 display += `\nDamage:${rolled}`;
-                if(/\bhalf\b[^.]{0,40}(?:damage|success)/i.test(description) && Number.isFinite(total)){display += `(half on a successful save: **${Math.floor(total / 2)}**)`;}
+                saveHalf = /\bhalf\b[^.]{0,40}(?:damage|success)/i.test(description);
+                if(Number.isFinite(total)){saveDamage = Math.max(0, total);}
+                if(saveHalf && Number.isFinite(total)){display += `(half on a successful save: **${Math.floor(total / 2)}**)`;}
+            }
+
+            //Each target's controller gets a popup to roll it (js/saves.js); the damage above is what they take
+            if(targetIds.length)
+            {
+                askForSaves({name: lastUse, ability: skill, dc: Number.isFinite(toBeat) ? toBeat : null, damage: saveDamage, half: saveHalf,
+                    byName: window.player == DM_LOGIN && /^invisible$/i.test(userToken) ? "the DM" : rollerName(), byToken: userToken,
+                    effect: {description: discription, duration: entry["duration"] ?? "", concentration: `${entry["concentration"] ?? ""}`},
+                    targets: targetIds});
+                display += `\n(${targetIds.length == 1 ? "The target gets" : "The targets get"} a popup to roll; anyone missed can use Response.)`;
             }
 
             if(!spellLevel){display = display.replaceAll("cast", "used the ability");} //At the end
-        }
-
-        // {@respond}: roll the requested save for this player and apply the original spell's
-        // damage (half on a success, where the spell says so).
-        if(description.includes("{@respond}")) //Needs to check if half damage if sucess
-        {
-            let wholeRespone = window.wholeChar["Vi"]["responses"];
-            let usersRoll;
-            let userAddTo;
-            if(window.wholeChar[window.player]["stats"][window.wholeRespone["ability"]]){userAddTo = window.wholeChar[window.player]["stats"][window.wholeRespone["ability"]];}
-            else{userAddTo = prompt(`The Current Response is to ${window.wholeRespone["currentResponse"]}, cast by ${window.wholeRespone["castBy"]}. This check is checking for ${window.wholeRespone["ability"]} stat. What is your Modifier? (+/-)`, window.wholeChar[window.player]["stats"][window.wholeRespone["ability"]]);}
-            userAddTo = userAddTo.replaceAll(" ", "");
-            let abilityDisc;
-            let abilityName;
-            let ad_dis = "";
-            if(window.wholeRespone["isSpell"]){abilityDisc = window.wholeSpells[window.wholeRespone["ind"]][window.wholeRespone["currentResponse"]]["description"];}
-            else{if(db[window.wholeRespone["ind"]]){abilityDisc = db[window.wholeRespone["ind"]][window.wholeRespone["currentResponse"]]["description"];} else{abilityDisc = db["Misc"][window.wholeRespone["currentResponse"]]["description"];}}
-
-            abilityDisc = richToCodes(abilityDisc);
-
-            if(window.wholeRespone["currentResponse"] == "Toll the Dead")
-            {
-                if(parseInt(window.wholeDB[targets[0].classList[1]]["currentHp"]) < parseInt(window.wholeDB[targets[0].classList[1]]["maxHp"]))
-                {
-                    abilityDisc = abilityDisc.replaceAll("d8", "d12");
-                    ad_dis += " Rolling d12's instead, since they were hurt.";
-                }
-            }
-            
-            setDoc(`playerChar/${window.player}/stats/${window.wholeRespone["ability"]}`, userAddTo);
-            usersRoll = diceRoller("1", "20", userAddTo, "finalResult");
-
-            if(document.getElementById("adv"))
-            {
-                if(document.getElementById("adv").value != "Advantage/Disadvantage")
-                {
-                    let take = parseInt(usersRoll);
-                    let take2 = parseInt(diceRoller("1", "20", userAddTo, "finalResult"));
-
-                    switch(document.getElementById("adv").value)
-                    {
-                        case "Advantage":
-                            if(take > take2){usersRoll = take;} else {usersRoll = take2;}
-                            break;
-
-                        case "Disadvantage":
-                            if(take < take2){usersRoll = take;} else {usersRoll = take2;}
-                            break;
-                    }
-
-                    ad_dis += ` First Roll: ${take}, Second Roll: ${take2}.`;
-                } 
-            }
-
-            //Bless / Bane / Guidance on the one answering
-            let responder = window.wholeChar[window.player]["currentToken"];
-            let bonus = saveBonus(responder, /Save$/.test(window.wholeRespone["ability"]));
-            if(bonus.shown)
-            {
-                usersRoll = `${parseInt(usersRoll) + bonus.total}`;
-                userAddTo = `${parseInt(userAddTo) + bonus.total >= 0 ? "+" : ""}${parseInt(userAddTo) + bonus.total}`;
-                ad_dis += ` Includes ${bonus.shown}.`;
-            }
-            let failedSave = parseInt(usersRoll) < parseInt(window.wholeRespone["toBeat"]);
-
-            if(abilityDisc.includes("{@save "))
-            {
-                let damage;
-                let token = window.wholeDB[window.wholeChar[window.player]["currentToken"]];
-                damage = splitRoll(abilityDisc, "@save");
-                if(abilityDisc.includes("{@scaledamage")){damage = splitRoll(window.wholeRespone["castUp"], "@save")}
-                else if(abilityDisc.includes(currentLv)){damage = splitRoll(abilityDisc.slice(`${abilityDisc.indexOf(currentLv)}`), "@save");}
-                damage = diceRoller(damage[0], damage[1], damage[2], "finalResult");
-
-                if(parseInt(usersRoll) >= parseInt(window.wholeRespone["toBeat"])) 
-                {
-                    if(abilityDisc.includes("half damage"))
-                    {
-                        display = `${window.wholeChar[window.player]["charName"]} has succeded the ${window.wholeRespone["ability"]} check/save for ${window.wholeRespone["currentResponse"]}, (${parseInt(usersRoll) + (-1 * parseInt(userAddTo))} + ${userAddTo} = **${usersRoll}** ) taking half of the damage. (${damage} / 2) = **${parseInt(damage) / 2}** .`;
-                        if(parseInt(token.currentHp) - (parseInt(damage) / 2) > 0){token.currentHp = `${parseInt(token.currentHp) - (parseInt(damage) / 2)}`;}
-                        else{token.currentHp = "0";}
-                    }
-
-                    else
-                    {
-                        display = `${window.wholeChar[window.player]["charName"]} has succeded the ${window.wholeRespone["ability"]} check/save for ${window.wholeRespone["currentResponse"]}. With the roll of ${parseInt(usersRoll) + (-1 * parseInt(userAddTo))} + ${userAddTo} = **${usersRoll}** .`
-                    }
-                }
-                
-                else
-                {
-                    display = `${window.wholeChar[window.player]["charName"]} has failed the ${window.wholeRespone["ability"]} check/save for ${window.wholeRespone["currentResponse"]}, (${parseInt(usersRoll) + (-1 * parseInt(userAddTo))} + ${userAddTo} = **${usersRoll}** ) taking the **${damage}** damage.`;
-                    if(parseInt(token.currentHp) - parseInt(damage) > 0){token.currentHp = `${parseInt(token.currentHp) - parseInt(damage)}`;}
-                    else{token.currentHp = "0";}
-                }
-            }
-
-            else
-            {
-                display = `${window.wholeChar[window.player]["charName"]} has failed the ${window.wholeRespone["ability"]} check/save for ${window.wholeRespone["currentResponse"]}, ${parseInt(usersRoll) + (-1 * parseInt(userAddTo))} + ${userAddTo} = **${usersRoll}** .`;
-
-                if(parseInt(usersRoll) >= parseInt(window.wholeRespone["toBeat"])) 
-                {
-                    display = display.replace("failed", "succeded");
-                }
-            } 
-
-            display += ad_dis;
-
-            //A failed save: what the spell does for its duration (Bane, Hold Person, Faerie Fire...)
-            if(failedSave)
-            {
-                let source = window.wholeRespone["isSpell"] ? window.wholeSpells?.[window.wholeRespone["ind"]]?.[window.wholeRespone["currentResponse"]] : (db?.[window.wholeRespone["ind"]] ?? db?.["Misc"])?.[window.wholeRespone["currentResponse"]];
-                let lines = applyOnFail({tokenId: responder, entry: {name: window.wholeRespone["currentResponse"], description: abilityDisc, duration: source?.["duration"], concentration: source?.["concentration"]}, by: window.wholeRespone["byToken"] ?? "", byName: window.wholeRespone["castBy"]});
-                if(lines.length){display += `\n${lines.join("\n")}`;}
-            }
         }
 
         if(discription.includes("{@temp"))
@@ -4323,6 +4211,7 @@ export function refreshSheetViews()
     showSlotBar();
     showTrackers();
     showEffects();
+    checkSaveRequests();
 }
 
 const showPortrait = setUpPortrait(portraitCharacter); //Runs whenever characters change (setWholeCharCont)

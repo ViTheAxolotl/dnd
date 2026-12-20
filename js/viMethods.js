@@ -1285,11 +1285,11 @@ export const ROLL_TAGS = [
         ["Damage 1d8+4 (no tag)", "An ability written without tags still rolls: \"Damage 1d8+4\", \"Hit: 7 (1d8 + 3)\" or \"deals 1d6 slashing damage\" rolls to hit and then that damage. The attack bonus is proficiency + Strength, or Dexterity when it's higher for a finesse or ranged weapon or a Monk's unarmed strike."],
     ]],
     ["Saves and checks", [
-        ["{@save}", "The targets make a save. The ability is taken from the text (\"Dexterity saving throw\") or from {@skill}."],
-        ["{@save 2d6}", "The same, and rolls 2d6 damage (half on a success if the text says so)."],
+        ["{@save}", "The targets make a save. The ability is taken from the text (\"Dexterity saving throw\") or from {@skill}. Whoever controls each target (the DM for monsters, a player for their character and summons) gets a popup to roll it, with the modifier from the sheet (a blank one is saved to the sheet)."],
+        ["{@save 2d6}", "The same, and rolls 2d6 damage once, when it's cast: those who fail take it all, those who save take half if the text says so, or none."],
         ["{DC15}", "The DC to beat for that {@save}, instead of asking for your Spell DC."],
         ["{@skill Perception}", "Which skill or check the targets roll for the {@save}."],
-        ["{@respond}", "Answers the save or check the DM asked for: rolls it and applies any damage."],
+        ["{@respond}", "Response: opens the save popup for the latest save, with your other tokens to tick, for anyone the caster forgot to target."],
     ]],
     ["Other rolls", [
         ["{@sDice 2d4}", "Just rolls 2d4 on every target, no attack roll (extra damage, healing...)."],

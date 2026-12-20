@@ -276,7 +276,7 @@ export function applyLasting({user, userName, targets, entry, saveSpell = false}
         }
         else if(saveSpell)
         {
-            lines.push(`On a failed save, ${entry.name}: ${describeMods(mods)}${length} (added when they respond, or add it from Effects).`);
+            lines.push(`On a failed save, ${entry.name}: ${describeMods(mods)}${length} (added to those who fail).`);
         }
         else
         {
@@ -306,7 +306,11 @@ export function nameOf(tokenId)
 {
     let t = window.wholeDB?.[tokenId];
     let title = String(t?.title ?? "").split(":")[0].split(",")[0].trim();
-    return window.wholeChar?.[tokenId]?.["charName"] || (title && !/^\s*$/.test(title) && title != tokenId ? title : String(tokenId).replace(/^\w/, (c) => c.toUpperCase()));
+    let plain = String(tokenId).replace(/^\w/, (c) => c.toUpperCase());
+    if(window.wholeChar?.[tokenId]?.["charName"]){return window.wholeChar[tokenId]["charName"];}
+    //A summon's status starts with its owner's name: "Imp1 (Jane's)"
+    if(title && window.wholeChar?.[title] && title != tokenId){return `${plain} (${window.wholeChar[title]["charName"] || title}'s)`;}
+    return title && !/^\s*$/.test(title) && title != tokenId ? title : plain;
 }
 
 /* ------------------------------------------------------------------------------------ *

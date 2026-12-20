@@ -1026,28 +1026,18 @@ function handleCharClick()
 
             break;
         
-        case "using":
+        case "using": //Picking targets (your own token too)
             if(this.title.includes(":"))
             {
-                if(this.classList.contains("selected-temp"))
-                    {
-                        this.classList.remove("selected-temp");
-
-                        if(document.getElementsByName(this.classList[1]))
-                        {
-                            document.getElementsByName(this.classList[1])[0].checked = false;
-                        }
-                    }
-        
-                    else
-                    {
-                        this.classList.add("selected-temp");
-
-                        if(document.getElementsByName(this.classList[1]))
-                        {
-                            document.getElementsByName(this.classList[1])[0].checked = true;
-                        }
-                    }
+                let picked = !this.classList.contains("selected-temp");
+                this.classList.toggle("selected-temp", picked);
+                let box = document.getElementsByName(this.classList[1])[0]; //Its tick in the target list, if that's open
+                if(box){box.checked = picked;}
+                let any = document.getElementsByClassName("selected-temp").length > 0;
+                for(let b of document.querySelectorAll("button.gridButton"))
+                {
+                    if(/^(Select Targets|Use Ability\/Spell)$/.test(b.innerHTML)){b.innerHTML = any ? "Use Ability/Spell" : "Select Targets";}
+                }
             }
             break;
     }
