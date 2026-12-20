@@ -23,7 +23,7 @@
 
 import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, deleteUser, signOut } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js';
-import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter, templateKey } from '../js/viMethods.js';
+import { toTitleCase, auth, database, setDoc, deleteDoc, returnHpImage, placeBefore, createLabel, wait, storage, tokenCategory, tokenCategoryList, makeCategoryFilter, UNCATEGORIZED, CHARACTER_CATEGORY, ALL_CATEGORIES, dbRef, login, DM_LOGIN, campaign, firebaseConfig, signedIn, watch, readOnce, authReady, blankCharacter, sampleStats, findSpell, submitOnEnter, templateKey, showPopup } from '../js/viMethods.js';
 import { richEditor } from '../js/richText.js';
 import { openSkillTreeManager } from './skillTreeManage.js';
 import { parseStatBlock, statBlockToPreset, statBlockToSheet, allyTokenKey, favoritesFromStatBlock, open5eToParsed, blockIdFromLink, dandwikiPageFromLink, dandwikiToParsed } from './statBlock.js';
@@ -42,6 +42,26 @@ let curCharacter;
 let temp;
 let mode;
 let user;
+
+/* Discord tile: which webhook every page posts to (viMethods.js sendDiscordMessage).
+ * playerChar/Vi/discordChannel is "public" (webhook) or "private" (testingWebhook, the default). */
+function showDiscordChannel(button)
+{
+    let isPublic = window.top.parent.wholeChar?.["Vi"]?.["discordChannel"] == "public";
+    button.querySelector("b").textContent = `Discord: ${isPublic ? "Public" : "Private"}`;
+    button.querySelector("small").textContent = isPublic ? "Messages Go to the Players' Channel. Click for Private" : "Messages Go to Your Private Channel. Click for Public";
+    button.classList.toggle("dmTileOn", isPublic);
+}
+
+async function switchDiscordChannel(button)
+{
+    let vi = window.top.parent.wholeChar?.["Vi"] ?? {};
+    let toPublic = vi["discordChannel"] != "public";
+    if(toPublic && !vi["webhook"]){return showPopup({title: "Discord", message: "There's no public webhook saved (playerChar/Vi/webhook)."});}
+    vi["discordChannel"] = toPublic ? "public" : "private"; //Locally too, so the tile changes straight away
+    await setDoc(`playerChar/Vi/discordChannel`, vi["discordChannel"]);
+    showDiscordChannel(button);
+}
 
 /**
  * Connects each DM button (by its id) to its tool, and keeps a list of them so
@@ -118,6 +138,12 @@ function init()
             case "refresh":
                 fiveButtons.push(button);
                 button.onclick = handleRefresh;
+                break;
+
+            case "discord":
+                fiveButtons.push(button);
+                showDiscordChannel(button);
+                button.onclick = () => switchDiscordChannel(button);
                 break;
 
             case "pictures":

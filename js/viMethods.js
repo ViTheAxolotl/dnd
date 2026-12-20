@@ -858,7 +858,8 @@ export function getRandomItem(list)
 
 /**
  * Announces something to the table: posts `message` to the Discord channel through
- * the webhook saved in the database (playerChar/Vi/testingWebhook) and also adds it to
+ * the webhook saved in the database (playerChar/Vi/testingWebhook, private, or webhook, public: the DM Site's
+ * Discord tile picks which, in playerChar/Vi/discordChannel) and also adds it to
  * the dashboard's Display feed. The ||   || line is a Discord spoiler bar used as a divider.
  */
 export function sendDiscordMessage(message)
@@ -867,7 +868,11 @@ export function sendDiscordMessage(message)
     message = message + "\n\n ||                ||"; //Makes message seperating bars
     const contents = `${message}`;
     const request = new XMLHttpRequest();
-    request.open("POST", window.top.parent.wholeChar["Vi"]["testingWebhook"]); //Opens the webhook
+    //Which channel: the DM Site's Discord tile switches playerChar/Vi/discordChannel between private (testingWebhook) and public (webhook)
+    let vi = window.top.parent.wholeChar["Vi"] ?? {};
+    let url = vi["discordChannel"] == "public" ? (vi["webhook"] || vi["testingWebhook"]) : (vi["testingWebhook"] || vi["webhook"]);
+    if(!url){return;}
+    request.open("POST", url); //Opens the webhook
     request.setRequestHeader("Content-type", "application/json"); //Gives json header
     const prams = 
     {

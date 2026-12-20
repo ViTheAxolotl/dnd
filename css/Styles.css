@@ -2686,6 +2686,7 @@ body:not(.embedded) #cover #favFoldersQ { grid-row: 5; grid-column: 1 / -1; widt
 }
 #story .dmButtons .dmTile:hover .dmTileIcon { opacity: 1; }
 #story .dmButtons .dmTile:active { transform: translateY(0); }
+#story .dmButtons .dmTile.dmTileOn { border-color: #e6c77e; box-shadow: 0 0 0 2px rgba(230,199,126,.45) inset; } /*Discord: Public*/
 @media (max-width: 420px) { #story .dmButtons { grid-template-columns: 1fr; } }
 
 /* The Pictures choice: two big buttons with a line saying what each does */
