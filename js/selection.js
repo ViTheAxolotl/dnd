@@ -228,6 +228,9 @@ function addCharacters()
         person.id = char;
         person.src = imgs["tokens"][char];
         person.classList = "char";
+        //Every choice the size of the site's own 73px token art; an uploaded picture of any size is
+        //cropped to a circle of that size (it used to show at its full size)
+        Object.assign(person.style, {width: "73px", height: "73px", objectFit: "cover", borderRadius: "50%"});
         person.onclick = handleChoose;
         div.appendChild(person);
     }
@@ -249,6 +252,7 @@ function addCustomImgs()
             person.classList = "char customImg";
             person.style.width = "73px";
             person.style.height = "73px";
+            person.style.objectFit = "cover";
             person.onclick = handleChoose;
             placeBefore(person, bord);
         }
