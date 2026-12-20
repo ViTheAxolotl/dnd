@@ -462,8 +462,8 @@ export function setUpEffects(currentTokenId, showPopup)
             <span class="effectLeft">${esc(leftText(list[0]))}${list[0].conc ? " ◆" : ""}</span>
             <button class="trackerBtn effectEndAll" data-from="${esc(from)}" title="End it on all of them">End</button></div>`).join("");
 
-        area.innerHTML = `<h6 class="raceUsesTitle">Effects</h6>${rows}${keptRows}${rows || keptRows ? "" : `<p class="effectNone">None right now.</p>`}
-            <p class="effectNote">${rows || keptRows ? "◆ concentration. " : ""}Spells and abilities add these when used, and the rolls use them.</p>
+        let tip = `Spells and abilities add these when used, and the rolls use them.${rows || keptRows ? " ◆ = concentration." : ""}`;
+        area.innerHTML = `<h6 class="raceUsesTitle effectTitle" title="${tip}">Effects</h6>${rows}${keptRows}${rows || keptRows ? "" : `<p class="effectNone">None right now.</p>`}
             <button class="effectAdd">+ Add effect</button>`;
 
         for(let b of area.querySelectorAll(".effectEnd")){b.onclick = () => endEffect(b.dataset.token, b.dataset.id);}
