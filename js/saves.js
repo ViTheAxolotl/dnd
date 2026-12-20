@@ -244,7 +244,7 @@ function takeDamage(tokenId, amount)
 async function rollSaves(id, r, picked)
 {
     let isSave = /Save$/.test(String(r.ability));
-    let lines = [], shownLines = [];
+    let lines = [], shownLines = [], outcomes = [];
     let latest = window.wholeChar?.["Vi"]?.["saveRequests"]?.[id] ?? r;
 
     for(let {tokenId, mod, typed, adv} of picked)
@@ -279,6 +279,7 @@ async function rollSaves(id, r, picked)
         lines.push(`${nameOf(tokenId)}: ${rolled}, ${outcome}${dmgText}.${effectLines.length ? ` ${effectLines.join(" ")}` : ""}`);
         shownLines.push(`<li><b>${esc(nameOf(tokenId))}</b>: ${esc(rolled.replace(/\*\*/g, ""))}, <b>${outcome}</b>${esc(dmgText.replace(/\*\*/g, ""))}${effectLines.length ? `<br><span class="saveFx">${esc(effectLines.join(" "))}</span>` : ""}</li>`);
 
+        outcomes.push(saved);
         setDoc(`${PATH}/${id}/targets/${tokenId}`, {status: "done", roll: die, total, saved, took});
     }
     if(!lines.length)
@@ -287,5 +288,10 @@ async function rollSaves(id, r, picked)
         return;
     }
     sendDiscordMessage(`${r.name} (${rollLabel(r.ability)}, DC ${r.dc ?? "?"}, cast by ${r.byName ?? "?"}):\n${lines.join("\n")}`);
-    await showPopup({title: `${r.name}: results`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup"});
+    //The title says how it went: "Success", "Failure", or "1 success, 2 failures"
+    let wins = outcomes.filter((o) => o === true).length, losses = outcomes.filter((o) => o === false).length;
+    let verdict = wins + losses < outcomes.length ? "Results"
+        : !losses ? "Success" : !wins ? "Failure"
+        : `${wins} success${wins == 1 ? "" : "es"}, ${losses} failure${losses == 1 ? "" : "s"}`;
+    await showPopup({title: `${r.name}: ${verdict}`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup"});
 }
