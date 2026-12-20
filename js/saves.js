@@ -55,7 +55,14 @@ export function controllerOf(tokenId)
     return DM_LOGIN;
 }
 
-const iControl = (tokenId) => window.player == DM_LOGIN ? controllerOf(tokenId) == DM_LOGIN : controllerOf(tokenId) == window.player;
+/** True if this person rolls for the token: their own (or, for the DM, the monsters), the token they're controlling right now (the DM playing a player's character), and that token's summons. */
+function iControl(tokenId)
+{
+    let owner = controllerOf(tokenId);
+    let current = window.wholeChar?.[window.player]?.["currentToken"];
+    if(current && (tokenId == current || owner == current)){return true;}
+    return window.player == DM_LOGIN ? owner == DM_LOGIN : owner == window.player;
+}
 
 /** The tokens this person can roll for (theirs and their summons; the DM's monsters). */
 function myTokens()
@@ -273,7 +280,11 @@ async function rollSaves(id, r, picked)
 
         setDoc(`${PATH}/${id}/targets/${tokenId}`, {status: "done", roll: die, total, saved, took});
     }
-    if(!lines.length){return;}
+    if(!lines.length)
+    {
+        await showPopup({title: r.name, message: "Someone else already rolled for them."});
+        return;
+    }
     sendDiscordMessage(`${r.name} (${rollLabel(r.ability)}, DC ${r.dc ?? "?"}, cast by ${r.byName ?? "?"}):\n${lines.join("\n")}`);
     await showPopup({title: `${r.name}: results`, html: `<ul class="saveResults">${shownLines.join("")}</ul>`, boxClass: "savePopup"});
 }
