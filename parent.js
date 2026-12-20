@@ -144,6 +144,7 @@ onValue(currentTORef, (snapshot) =>
     const data = snapshot.val();
     wholeTO = data;
     setWholeTO(data);
+    window.showEffects?.(); //Rounds left on lasting effects
 });
 
 const summonsRef = dbRef('playerChar/Vi/summons');

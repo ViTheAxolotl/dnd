@@ -403,6 +403,9 @@ function longRest(who)
     if(stats(who)["arcaneRecoveryUsed"]){setDoc(`playerChar/${who}/stats/arcaneRecoveryUsed`, false);}
     for(let [key, value] of trackersReset(stats(who), "long", who)){setDoc(`playerChar/${who}/stats/${key}`, value);}
     clearDeathSaves(who);
+    //Lasting effects (js/effects.js) on their token end: a long rest outlasts them
+    let token = String(who).startsWith("@") ? String(who).slice(1) : window.wholeDB?.[who] ? who : null;
+    if(token && window.wholeDB?.[token]?.["effects"]){delete window.wholeDB[token]["effects"]; deleteDoc(`currentMap/${token}/effects`);}
     return hp;
 }
 

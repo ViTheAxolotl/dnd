@@ -3325,6 +3325,17 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .slotBarSlots input { display: none; }
 .slotBarEmpty { opacity: .45; }
 
+/* ---- Lasting effects on the controlled token (js/effects.js) ---- */
+#effects { margin: 10px 0 4px; }
+.effectRow { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.08); text-align: left; font-size: .9rem; }
+.effectName { flex: 1; }
+.effectLeft { white-space: nowrap; opacity: .8; font-size: .85rem; }
+.effectKept .effectName { opacity: .85; }
+.effectNone, .effectNote { margin: 4px 0; font-size: .8rem; opacity: .7; text-align: center; }
+.effectChecks { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; text-align: left; }
+.effectCheck { font-size: .9rem; }
+.effectAdd { display: block; margin: 8px auto 4px; width: auto; padding: 4px 14px; font-size: .9rem; }
+
 /* ---- Trackers under the spell slots (js/trackers.js: racial, class, feat and the player's own) ---- */
 #trackers { margin: 10px 0 4px; }
 .trackerSection { margin: 10px 0 4px; }

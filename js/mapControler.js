@@ -29,7 +29,8 @@
 import { ref, onValue } from 'https://www.gstatic.com/firebasejs/9.15.0/firebase-database.js';
 import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBefore, createLabel, clenseInput, reload, setMapValue, quickAction, setQuickAction, skillDecrypt, sendDiscordMessage, storage, tokenCategory, makeCategoryFilter, CHARACTER_CATEGORY, dbRef, showPopup, findSpell, findAbility, rollTagHelp, removeNamed , submitOnEnter, templateFor } from './viMethods.js';
 import { isRich, richHtml, richToCodes } from './richText.js';
-import { tidyCodes } from './spellText.js';
+import { tidyCodes, codeSpellText, codeAbilityText } from './spellText.js';
+import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut } from './effects.js';
 import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
@@ -130,6 +131,7 @@ export function setWholeCharCont(data)
     showPortrait();
     showSlotBar();
     showTrackers();
+    showEffects();
     if(!firstRun){showControlledName(data);}
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
@@ -408,11 +410,15 @@ function rollerName()
     return window.player;
 }
 
-function diceRoller(amount, dice, modifier, ifName)
+function diceRoller(amount, dice, modifier, ifName, opts = {})
 {
     let drunk = String(dice) == "100" ? 0 : drinkBonus(); //The Drunk Campaign: +1 per drink (js/drinks.js), not on d100s
     if(drunk){modifier = (parseInt(modifier) || 0) + drunk;}
     let rolls = basicRoll(amount, dice); //rolls each die
+    let shownRolls = rolls.map(String);
+    //Lasting effects (js/effects.js): reroll low damage dice once, or count them as a minimum
+    if(opts.reroll){rolls = rolls.map((r, i) => {if(r > opts.reroll){return r;} let again = basicRoll(1, dice)[0]; shownRolls[i] = `${r}→${again}`; return again;});}
+    if(opts.min){rolls = rolls.map((r, i) => {if(r >= opts.min){return r;} shownRolls[i] = `${shownRolls[i]}→${opts.min}`; return opts.min;});}
     let sum = 0;
     let inspo = false;
     let viewMod = `${modifier}`;
@@ -421,11 +427,11 @@ function diceRoller(amount, dice, modifier, ifName)
     if(ifName == "discord"){message = `${rollerName()} rolled `;} //Creates the message for discord
     message += ` *${amount}d${dice}${viewMod}* : *(`;
     
-    for(let roll of rolls) //For each die that was rolled
+    rolls.forEach((roll, i) => //For each die that was rolled
     {
         sum += roll; //Adds the result to the sum
-        message += `${roll}+`; //Adds the number to the message
-    }
+        message += `${shownRolls[i]}+`; //Adds the number to the message
+    });
 
     if(message[message.length-1] == "+") //If the last thing in the message is +
     {
@@ -2398,10 +2404,24 @@ function handleUseAction(targets, manual = null)
     }
 
     let description = richToCodes(listOf[lastUse]["description"]); //Plain text with roll codes, even if written with formatting
+    let entry = listOf[lastUse];
+    //Written without roll codes ("Damage 1d8+4"): work them out, so it still rolls
+    if(!manual && !description.includes("{@")){description = spellLevel ? codeSpellText(description) : codeAbilityText(description);}
+    //A lasting spell's dice (Bless's d4, Hunter's Mark's and Hex's extra damage) land on later rolls, not when it's cast
+    if(!manual){description = lastingDiceOut(description, entry["duration"], entry["concentration"]);}
     discription = description;
+
+    //Lasting effects (js/effects.js): what changes this use, and the targets as token ids
+    clearEnded();
+    let userToken = window.wholeChar[window.player]?.["currentToken"] || window.player;
+    let tokenIdOf = (el) => window.wholeDB?.[el.classList[1]] ? el.classList[1] : String(el.title ?? "").split(":")[0];
+    let targetIds = Array.from(targets ?? []).map(tokenIdOf).filter((id) => window.wholeDB?.[id]);
+    let useMods = manual ? [] : modsForUse({user: userToken, who: drinker(), name: lastUse, description, isSpell: !!spellLevel});
+    let effectNotes = [];
+    for(let u of useMods){for(let n of u.mods.notes ?? []){effectNotes.push(`${u.own ? lastUse : u.name}: you can also ${n}`);}}
     if(!manual && spellLevel && spellLevel != "0"){spendSpellSlot(parseInt(spellLevel) + (upcast[0]?.selectedIndex ?? 0), lastUse);}
     
-    useInfo = setUpText(lastUse, listOf, true);
+    useInfo = manual ? [""] : setUpText(lastUse, listOf, true); //(A response's message is written below; a spell card left open mustn't be read as it)
     useInfo = useInfo.join("\n");
 
     if(upcast[0])
@@ -2497,7 +2517,7 @@ function handleUseAction(targets, manual = null)
                 }
             }
 
-            setDoc(`playerChar/Vi/responses`, {"ability" : skill, "currentResponse" : lastUse, "toBeat" : toBeat, "castBy" : window.wholeChar[window.player]["charName"], "isSpell" : isSpell, "ind" : ind, "castUp" : castUp});
+            setDoc(`playerChar/Vi/responses`, {"ability" : skill, "currentResponse" : lastUse, "toBeat" : toBeat, "castBy" : window.wholeChar[window.player]["charName"], "byToken" : userToken, "isSpell" : isSpell, "ind" : ind, "castUp" : castUp});
 
             display = `${toTitleCase(window.wholeChar[window.player]["currentToken"])} cast,\n${lastUse} on `;
             for(key in Object.keys(targets)){display += `${toTitleCase(targets[key].classList[1])}, `}
@@ -2587,6 +2607,17 @@ function handleUseAction(targets, manual = null)
                 } 
             }
 
+            //Bless / Bane / Guidance on the one answering
+            let responder = window.wholeChar[window.player]["currentToken"];
+            let bonus = saveBonus(responder, /Save$/.test(window.wholeRespone["ability"]));
+            if(bonus.shown)
+            {
+                usersRoll = `${parseInt(usersRoll) + bonus.total}`;
+                userAddTo = `${parseInt(userAddTo) + bonus.total >= 0 ? "+" : ""}${parseInt(userAddTo) + bonus.total}`;
+                ad_dis += ` Includes ${bonus.shown}.`;
+            }
+            let failedSave = parseInt(usersRoll) < parseInt(window.wholeRespone["toBeat"]);
+
             if(abilityDisc.includes("{@save "))
             {
                 let damage;
@@ -2630,6 +2661,14 @@ function handleUseAction(targets, manual = null)
             } 
 
             display += ad_dis;
+
+            //A failed save: what the spell does for its duration (Bane, Hold Person, Faerie Fire...)
+            if(failedSave)
+            {
+                let source = window.wholeRespone["isSpell"] ? window.wholeSpells?.[window.wholeRespone["ind"]]?.[window.wholeRespone["currentResponse"]] : (db?.[window.wholeRespone["ind"]] ?? db?.["Misc"])?.[window.wholeRespone["currentResponse"]];
+                let lines = applyOnFail({tokenId: responder, entry: {name: window.wholeRespone["currentResponse"], description: abilityDisc, duration: source?.["duration"], concentration: source?.["concentration"]}, by: window.wholeRespone["byToken"] ?? "", byName: window.wholeRespone["castBy"]});
+                if(lines.length){display += `\n${lines.join("\n")}`;}
+            }
         }
 
         if(discription.includes("{@temp"))
@@ -2757,11 +2796,28 @@ function handleUseAction(targets, manual = null)
                 if(parseInt(userAddTo) > 0){userAddTo = "+" + userAddTo;} else{userAddTo = "-" + userAddTo;}
             }
 
+            //Advantage from the dropdown and from lasting effects (Reckless Attack, Faerie Fire, Blur...): both cancel out
+            let advSel = document.getElementById("advantage")?.value ?? "Advantage/Disadvantage";
+            let advWhy = [];
+            {
+                let up = advSel == "Advantage" ? 1 : 0, down = advSel == "Disadvantage" ? 1 : 0;
+                for(let u of useMods)
+                {
+                    if(u.mods.adv){up++; advWhy.push(`Advantage from ${u.name}`);}
+                    if(u.mods.dis){down++; advWhy.push(`Disadvantage from ${u.name}`);}
+                }
+                let sides = targetIds.map((id) => ({id, ...targetMods(id)}));
+                if(sides.length && sides.every((t) => t.grantAdv)){up++; advWhy.push(`Advantage against ${sides.map((t) => nameOf(t.id)).join(", ")}`);}
+                if(sides.length && sides.every((t) => t.grantDis)){down++; advWhy.push(`Disadvantage against ${sides.map((t) => nameOf(t.id)).join(", ")}`);}
+                advSel = up && down ? "Advantage/Disadvantage" : up ? "Advantage" : down ? "Disadvantage" : "Advantage/Disadvantage";
+                if(up && down && advWhy.length){advWhy.push("they cancel out");}
+            }
+
             let accurcy = diceRoller(1, 20, userAddTo, "false");
             let ending = "Damage";
             let ad_dis = "";
 
-            if(document.getElementById("advantage").value != "Advantage/Disadvantage")
+            if(advSel != "Advantage/Disadvantage")
             {
                 let rollOne = accurcy;
                 let take = accurcy;
@@ -2772,7 +2828,7 @@ function handleUseAction(targets, manual = null)
                 take2 = take2.slice(take2.indexOf("**") + 2);
                 take2 = parseInt(take2.slice(0, take2.indexOf("**")));
 
-                switch(document.getElementById("advantage").value)
+                switch(advSel)
                 {
                     case "Advantage":
                         if(take > take2){accurcy = rollOne;} else {accurcy = rollTwo;}
@@ -2784,6 +2840,13 @@ function handleUseAction(targets, manual = null)
                 }
 
                 ad_dis = ` <strong>First Roll: ${take}, Second Roll: ${take2}.</strong>`;
+            }
+            if(advWhy.length){ad_dis += ` (${advWhy.join(", ")})`;}
+
+            //Bonus dice to hit (Bless, Bane, Magic Weapon)
+            for(let u of useMods)
+            {
+                if(u.mods.attack){let r = rollBonus(u.mods.attack); accurcy = addToRoll(accurcy, r.total, ` ${r.shown} (${u.name})`);}
             }
             
             // Cantrips get stronger at levels 5, 11 and 17: use the matching part of the description.
@@ -2846,7 +2909,27 @@ function handleUseAction(targets, manual = null)
             }
 
             
-            damage = diceRoller(damage[0], damage[1], damage[2], "false");
+            //Rerolled or raised low dice, extra damage (Divine Favor), extra damage on marked targets (Hunter's Mark, Hex), resistance
+            let reroll = Math.max(0, ...useMods.map((u) => u.mods.reroll ?? 0));
+            let minDie = Math.max(0, ...useMods.map((u) => u.mods.min ?? 0));
+            damage = diceRoller(damage[0], damage[1], damage[2], "false", {reroll, min: minDie});
+            if(reroll && damage.includes("→")){effectNotes.push(`Rerolled ${reroll == 2 ? "1s and 2s" : "1s"} on the damage (${useMods.filter((u) => u.mods.reroll).map((u) => u.name).join(", ")})`);}
+            for(let u of useMods)
+            {
+                if(u.mods.damage && !u.vs){let r = rollBonus(u.mods.damage); damage = addToRoll(damage, r.total, ` ${r.shown} (${u.name})`);}
+            }
+            let hitNotes = [];
+            let dealt = (id, hp) =>
+            {
+                let n = parseInt(hp) || 0;
+                for(let u of useMods)
+                {
+                    if(u.mods.damage && u.vs?.includes(id)){let r = rollBonus(u.mods.damage); n += r.total; hitNotes.push(`${nameOf(id)} takes ${r.shown} more (${u.name})`);}
+                }
+                let t = targetMods(id);
+                if(t.resist == "all" || (t.resist == "bps" && !spellLevel)){n = Math.floor(n / 2); hitNotes.push(`${nameOf(id)} resists it: half, ${n}`);}
+                return `${n}`;
+            };
 
             if(window.wholeChar[window.player]["rage"] && !description.includes("{noRage"))
             {
@@ -2865,7 +2948,7 @@ function handleUseAction(targets, manual = null)
 
                 for(let key in Object.keys(targets))
                 {
-                    let ac = window.wholeDB[targets[key].title.split(":")[0]].AC;
+                    let ac = (parseInt(window.wholeDB[targets[key].title.split(":")[0]].AC) || 0) + targetMods(tokenIdOf(targets[key])).ac;
 
                     if(display.includes("regain"))
                     {
@@ -2881,7 +2964,7 @@ function handleUseAction(targets, manual = null)
                         fail = false; 
                         let hp = damage.split("**")[1];
                         if(window.wholeChar[targets[key].title.split(":")[0]]){let targe = targets[key].title.split(":")[0]; if(window.wholeChar[targe]["rage"] && !description.includes("{noRage") && !spellLevel){let past = damage.slice(damage.indexOf("**") + 2); past = past.slice(0, damage.indexOf("**")); let hp = Math.floor(parseInt(past)/2); damage = damage.replace(past, `${hp}** (1/2 Rage)`);}}
-                        handleChangeHp(hp, window.wholeDB[targets[key].title.split(":")[0]], "-");
+                        handleChangeHp(dealt(tokenIdOf(targets[key]), hp), window.wholeDB[targets[key].title.split(":")[0]], "-");
                         if(sneakActive()){description += `{@sDice ${Math.floor(parseInt(window.wholeChar[window.player]["stats"]["lv"])/2)}d6} Sneak Attack.`;}
                     }
 
@@ -2907,7 +2990,7 @@ function handleUseAction(targets, manual = null)
 
                 for(let key in Object.keys(targets))
                 {
-                    let ac = window.wholeDB[targets[key].classList[1]].AC;
+                    let ac = (parseInt(window.wholeDB[targets[key].classList[1]].AC) || 0) + targetMods(tokenIdOf(targets[key])).ac;
                     
                     if(display.includes("regains"))
                     {
@@ -2922,7 +3005,7 @@ function handleUseAction(targets, manual = null)
                         display += `(Success Hit) ${targets[key].title.split(":")[0]}, `;
                         fail = false; 
                         if(window.wholeChar[targets[key].title.split(":")[0]]){let targe = targets[key].title.split(":")[0]; if(window.wholeChar[targe]["rage"] && !description.includes("{noRage") && !spellLevel){let past = damage.slice(damage.indexOf("**") + 2); past = past.slice(0, damage.indexOf("**")); let hp = parseInt(past)/2; damage = damage.replace(past, `${hp}** (1/2 Rage)`);}}
-                        handleChangeHp(damage.split("**")[1], window.wholeDB[targets[key].classList[1]], "-");
+                        handleChangeHp(dealt(tokenIdOf(targets[key]), damage.split("**")[1]), window.wholeDB[targets[key].classList[1]], "-");
                         if(document.getElementById("sneak")){if(sneakActive()){description += `{@sDice ${Math.floor(parseInt(window.wholeChar[window.player]["stats"]["lv"])/2)}d6} Sneak Attack.`;}}
                     }
 
@@ -2938,6 +3021,9 @@ function handleUseAction(targets, manual = null)
             if(!spellLevel){display = display.replaceAll("cast", "used the ability");}
 
             display += ad_dis;
+            if(hitNotes.length){display += `\n${hitNotes.join(". ")}.`;}
+            let sideNotes = targetIds.flatMap((id) => [...targetMods(id).names, ...targetMods(id).notes].map((n) => `${nameOf(id)}: ${n}`));
+            if(sideNotes.length){display += `\n(${sideNotes.join("; ")})`;}
         }
         
         // {@sDice}: extra damage dice that always land (no attack roll), on every target.
@@ -3003,6 +3089,12 @@ function handleUseAction(targets, manual = null)
         {
             useInfo = useInfo.replaceAll("</p><p>", "\n\n");
             display = display.replaceAll("</p><p>", "\n\n");
+        }
+
+        if(display === undefined) //Only label tags ({@skill Perception}): the plain message
+        {
+            display = `${toTitleCase(window.wholeChar[window.player]["currentToken"])} cast: ${lastUse}\n${useInfo}`;
+            if(curClass){display = display.replaceAll("cast", "use the ability");}
         }
 
         setDoc("currentMap/", window.wholeDB);
@@ -3088,6 +3180,14 @@ function handleUseAction(targets, manual = null)
     {
         if(window.player != "Vi"){setDoc(`currentTO/Var/${window.wholeChar[window.player]["charName"]}/${lastUse}`, {"expires" : window.wholeTO["Var"]["currentTurn"] + timeActive, "castOn": window.wholeTO["Var"]["currentTurn"], "id" : lastUse});}
         else{setDoc(`currentTO/Var/Enemy/${lastUse}`, {"expires" : window.wholeTO["Var"]["currentTurn"] + timeActive, "castOn": window.wholeTO["Var"]["currentTurn"], "id" : lastUse});}
+    }
+
+    //What it leaves behind (Bless on the targets, Hunter's Mark on its target, Shield on you...) and reminders
+    if(!manual)
+    {
+        let lines = applyLasting({user: userToken, userName: rollerName(), targets: targetIds, entry: {name: lastUse, description: discription, duration: entry["duration"], concentration: entry["concentration"]}, saveSpell: discription.includes("{@save")});
+        if(effectNotes.length){display += `\n${effectNotes.map((n) => `- ${n}`).join("\n")}`;}
+        if(lines.length){display += `\n${lines.join("\n")}`;}
     }
 
     display = display.replaceAll("<li>", "\n- ");
@@ -3202,7 +3302,15 @@ function spellOrAttackBonus(usage)
         if(usage == "@damage")
         {
             if(spellLevel){if(!window.wholeChar[window.player]["stats"]["spellBonus"]){userAddTo = prompt("What is your Spell Attack Bonus?", window.wholeChar[window.player]["stats"]["spellBonus"]);} else{userAddTo = window.wholeChar[window.player]["stats"]["spellBonus"];}}
-            else{userAddTo = `${parseInt(window.wholeChar[window.player]["stats"]["proficiency"]) + parseInt(window.wholeChar[window.player]["stats"]["Strength"])}`;}
+            else
+            {
+                //Strength, or Dexterity when it's higher for a finesse or ranged weapon, or a Monk's unarmed strike
+                let st = window.wholeChar[window.player]["stats"] ?? {};
+                let str = parseInt(st["Strength"]) || 0, dex = parseInt(st["Dexterity"]) || 0;
+                let text = `${lastAbility ?? ""} ${discription ?? ""}`;
+                let dexOk = /\b(finesse|ranged|bow|crossbow|dart|sling|dexterity)\b/i.test(text) || (/unarmed|martial arts/i.test(text) && /monk/i.test(st["class"] ?? ""));
+                userAddTo = `${(parseInt(st["proficiency"]) || 0) + (dexOk ? Math.max(str, dex) : str)}`;
+            }
             userAddTo = userAddTo.replaceAll(" ", "");
         }
         
@@ -4214,8 +4322,11 @@ export function refreshSheetViews()
     showPortrait();
     showSlotBar();
     showTrackers();
+    showEffects();
 }
 
 const showPortrait = setUpPortrait(portraitCharacter); //Runs whenever characters change (setWholeCharCont)
 const showSlotBar = setUpSlotBar(portraitCharacter); //The spell-slot table follows the same character as the Sheet tab
 const showTrackers = setUpTrackers(portraitCharacter); //Racial, class, feat and the player's own trackers, under the spell slots
+const showEffects = setUpEffects(() => window.wholeChar?.[window.player]?.["currentToken"] || window.player, showPopup); //Lasting effects on the controlled token (js/effects.js)
+window.showEffects = () => {if(!firstRun){showEffects();}}; //Also when the turn order moves (parent.js)

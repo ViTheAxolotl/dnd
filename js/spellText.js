@@ -259,6 +259,16 @@ export function codeAbilityText(desc)
         return out.replace(dice, (whole, d) => `{@sDice ${tight(d)}}`);
     }
 
+    //An attack written plainly: "Damage 1d8+4", "Hit: 7 (1d8 + 3) bludgeoning damage", "deals 1d6 piercing damage"
+    //(not "an extra 1d6 damage", which is a bonus to other attacks)
+    let hit = out.match(/(?:^|[\n.:]\s*)(?:damage|hit)\s*[:=-]?\s*(?:\d+\s*\()?(\d+d\d+(?:\s*[+-]\s*\d+)?)/i)
+        ?? out.match(/\b(?:deals?|dealing|takes?|taking|inflicts?)\s+(?:\d+\s*\()?(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?\s+(?:(?!extra\b)\w+\s+)?damage/i);
+    if(hit && !/\bextra\s+$/i.test(out.slice(0, out.indexOf(hit[1])).slice(-8)))
+    {
+        let at = out.indexOf(hit[1], hit.index);
+        return out.slice(0, at) + `{@damage ${tight(hit[1])}}` + out.slice(at + hit[1].length);
+    }
+
     return out;
 }
 

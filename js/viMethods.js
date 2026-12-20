@@ -1282,6 +1282,7 @@ export const ROLL_TAGS = [
     ["Rolling to hit", [
         ["{@damage 3d4}", "Rolls to hit against each target's AC, then 3d4 damage on a hit. If the text says <b>regains</b>, it heals instead."],
         ["{+3toHit}", "Uses +3 as the attack bonus instead of asking for it (e.g. {+7toHit} for a monster's attack)."],
+        ["Damage 1d8+4 (no tag)", "An ability written without tags still rolls: \"Damage 1d8+4\", \"Hit: 7 (1d8 + 3)\" or \"deals 1d6 slashing damage\" rolls to hit and then that damage. The attack bonus is proficiency + Strength, or Dexterity when it's higher for a finesse or ranged weapon or a Monk's unarmed strike."],
     ]],
     ["Saves and checks", [
         ["{@save}", "The targets make a save. The ability is taken from the text (\"Dexterity saving throw\") or from {@skill}."],
@@ -1305,6 +1306,15 @@ export const ROLL_TAGS = [
     ["Using your sheet's numbers", [
         ["$Strength$", "Puts in a stat from your character sheet. Works with any stat name, e.g. {@damage 1d8+$Strength$}."],
         ["$spellBonus$", "Your spell attack bonus, e.g. {@damage 2d8+$spellBonus$} for healing."],
+    ]],
+    ["Lasting effects (no tag needed: read from the text)", [
+        ["adds 1d4 to the attack roll or saving throw", "Like Bless (\"subtracts\" like Bane): put on the targets for the spell's duration, and rolled on their attacks and saves."],
+        ["an extra 1d6 damage ... whenever you hit it", "Like Hunter's Mark or Hex: extra damage against the targets. \"Your weapon attacks deal an extra 1d4\" (Divine Favor) works on every hit."],
+        ["a +2 bonus to AC", "Like Shield of Faith: the target's AC is higher while it lasts (\"you gain\" puts it on you, like Shield)."],
+        ["advantage on attack rolls / attack rolls against it have advantage", "Advantage on its own attacks, or for anyone attacking it (Faerie Fire, Reckless Attack, Blur)."],
+        ["is paralyzed / has the Restrained condition", "Conditions: a failed save adds them when the target answers with Response."],
+        ["reroll the die if it rolls a 1 ... for your Unarmed Strike", "Rerolls low damage dice every time (\"for your X\" limits it to X). \"push it 5 feet\" is shown as a reminder."],
+        ["Duration / \"for 1 minute\" / Concentration", "How long it lasts, in rounds of the turn order. A new concentration spell ends the caster's last one. A long rest ends them all. See and end them under Effects on the dashboard."],
     ]],
     ["Layout", [
         ["{@Choice}", "Starts a bullet point."],
