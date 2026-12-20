@@ -258,7 +258,7 @@ function init()
     showHpText();
     //The list updates as you type (a short pause so fast typing doesn't redraw every key)
     let searchTimer;
-    searchBar[0].oninput = () => {searchFromCard = false; clearTimeout(searchTimer); searchTimer = setTimeout(handleSearch, 120);};
+    searchBar[0].oninput = () => {searchFromCard = false; if(document.getElementById("searchNote")){searchNote("");} clearTimeout(searchTimer); searchTimer = setTimeout(() => {handleSearch(); switchToMatch();}, 120);};
     searchBar[0].onchange = () => {clearTimeout(searchTimer); handleSearch();};
     searchBar[0].onkeydown = (e) => {if(e.key == "Enter"){searchLookup();}}; //Not in the list: look it up on Open5e
 
@@ -2026,6 +2026,26 @@ function addCreateButton(search)
     hint.textContent = `Can't find it? Make your own ${spellLevel ? "spell" : "action"}: it's saved to your favourites (★).`;
     row.append(hint, button);
     document.getElementById("cards").appendChild(row);
+}
+
+/**
+ * While typing: if nothing in the list being viewed matches, but another spell level / ability
+ * tab has it, show that one ("fireball" on Lvl 1 goes to Lvl 3). Not in the favourites.
+ */
+function switchToMatch()
+{
+    let lower = searchBar[0].value.replace(/\s+/g, " ").trim().toLowerCase();
+    if(quickAction || favorite || lower.length < 3 || (!spellLevel && !curClass)){return;}
+    let all = spellLevel ? window.wholeSpells : window.wholeActions;
+    let names = (list) => Object.keys(list ?? {}).filter((key) => key != "hold");
+    if(names(all?.[spellLevel ?? curClass]).some((key) => key.toLowerCase().includes(lower))){return;} //Already showing
+    let groups = Object.entries(all ?? {}).filter(([, list]) => names(list).some((key) => key.toLowerCase().includes(lower)));
+    let best = groups.find(([, list]) => names(list).some((key) => key.toLowerCase() == lower)) ?? groups[0]; //An exact name first
+    if(!best){return;}
+    let tab = [...(spellLevel ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create")).find((b) => b.name == best[0]);
+    if(!tab){return;}
+    tab.click(); //Keeps the search text and shows the matches there
+    searchNote(`Found it in ${spellLevel ? (best[0] == "0" ? "Cantrips" : `Lvl ${best[0]}`) : best[0]}.`);
 }
 
 /**
