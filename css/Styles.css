@@ -3349,6 +3349,8 @@ ul.rtChecklist > li.rtDone { text-decoration: line-through; text-decoration-colo
 .saveRow input.saveMod { width: 100%; box-sizing: border-box; margin: 0; text-align: center; }
 .saveRow select { width: 100%; margin: 0; }
 .saveRow input.saveMissing { outline: 2px solid #ff8a80; }
+.saveRow .saveDodge { grid-column: 1 / -1; font-size: .85rem; opacity: .9; cursor: pointer; }
+.saveRow .saveDodge input { margin: 0 4px 0 22px; }
 .saveFx { font-size: .8rem; opacity: .8; }
 .saveOthers { margin: 10px 0 0; text-align: left; }
 .saveOthers summary { cursor: pointer; font-size: .9rem; }

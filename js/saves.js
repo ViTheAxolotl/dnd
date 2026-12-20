@@ -89,6 +89,33 @@ function modifierFor(tokenId, ability)
     return {have, hint};
 }
 
+/**
+ * Damage cutters the token has: Uncanny Dodge (a reaction that halves the damage, so it can be
+ * unticked when the reaction's gone) and Evasion (Dexterity saves for half: none on a success,
+ * half on a failure). Read from the sheet's features and feats, its abilities (favourites), a
+ * monster's stat block, and the class: Rogue 5+ has Uncanny Dodge, Rogue or Monk 7+ Evasion.
+ */
+function dodgesOf(tokenId)
+{
+    let sheet = sheetOf(tokenId);
+    let stats = sheet.stats ?? {};
+    let character = sheet.key.startsWith("@") ? null : window.wholeChar?.[sheet.key];
+    let favorites = Object.values(character?.["favorites"]?.["actions"] ?? {}).flatMap((group) => Object.keys(group && typeof group == "object" ? group : {}));
+    let text = [stats["feats"], stats["additionalFeat&Traits"], stats["features"], stats["traits"], ...favorites,
+        JSON.stringify(window.wholeDB?.[tokenId]?.["statBlock"] ?? "")].filter(Boolean).join("\n");
+    let classes = String(stats["class"] ?? "");
+    let levelIn = (name) =>
+    {
+        let m = classes.match(new RegExp(`\\b${name}\\b[^\\d/]{0,30}(\\d+)?`, "i"));
+        if(!m){return 0;}
+        return num(m[1]) ?? (classes.includes("/") ? 0 : num(stats["lv"]) ?? 0);
+    };
+    return {
+        uncanny: /uncanny dodge/i.test(text) || levelIn("Rogue") >= 5,
+        evasion: /\bevasion\b/i.test(text) || levelIn("Rogue") >= 7 || levelIn("Monk") >= 7
+    };
+}
+
 /* ------------------------------------------------------------------------------------ *
  *  Asking for it (at the cast)                                                          *
  * ------------------------------------------------------------------------------------ */
@@ -163,10 +190,15 @@ function rowHtml(tokenId, r, ticked)
 {
     let {have, hint} = modifierFor(tokenId, r.ability);
     let effects = saveBonusNames(tokenId, r.ability);
+    let dodges = r.damage != null ? dodgesOf(tokenId) : {};
+    let evasion = dodges.evasion && r.half && r.ability == "DexteritySave";
+    if(evasion){effects = [effects, "Evasion: none on a success, half on a fail"].filter(Boolean).join(", ");}
+    let dodge = dodges.uncanny ? `<label class="saveDodge" title="Uncanny Dodge: use the reaction to halve the damage taken. Untick if the reaction's already used."><input type="checkbox" class="saveDodgeTick" checked> Uncanny Dodge (half damage)</label>` : "";
     return `<div class="saveRow" data-token="${esc(tokenId)}">
         <label class="saveWho"><input type="checkbox" class="saveTick"${ticked ? " checked" : ""}> <b>${esc(nameOf(tokenId))}</b>${effects ? ` <span class="saveFx">(${esc(effects)})</span>` : ""}</label>
         <input type="text" class="saveMod${have ? "" : " saveBlank"}" value="${esc(have)}" placeholder="${esc(hint)}" inputmode="numeric" autocomplete="off" title="What ${esc(nameOf(tokenId))} adds to the roll">
         <select class="saveAdv"><option value="">Normal</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option></select>
+        ${dodge}
     </div>`;
 }
 
@@ -209,7 +241,7 @@ async function savePopup(id, r, ticked, others)
                         let mod = num(input.value);
                         input.classList.toggle("saveMissing", mod == null);
                         if(mod == null){error.textContent = `Fill in ${nameOf(row.dataset.token)}'s modifier.`; input.focus(); return;}
-                        picked.push({tokenId: row.dataset.token, mod, typed: input.value.trim(), adv: row.querySelector(".saveAdv").value});
+                        picked.push({tokenId: row.dataset.token, mod, typed: input.value.trim(), adv: row.querySelector(".saveAdv").value, dodge: !!row.querySelector(".saveDodgeTick")?.checked});
                     }
                     close(picked);
                 };
@@ -248,7 +280,7 @@ async function rollSaves(id, r, picked)
     let lines = [], shownLines = [], outcomes = [], failedIds = [];
     let latest = window.wholeChar?.["Vi"]?.["saveRequests"]?.[id] ?? r;
 
-    for(let {tokenId, mod, typed, adv} of picked)
+    for(let {tokenId, mod, typed, adv, dodge} of picked)
     {
         if(latest.targets?.[tokenId]?.status == "done"){continue;} //Someone else already rolled it
         //A new or changed modifier goes on the sheet for next time
@@ -266,9 +298,12 @@ async function rollSaves(id, r, picked)
         let token = window.wholeDB?.[tokenId];
         let hurt = r.damageHurt != null && (num(token?.currentHp) ?? 0) < (num(token?.maxHp) ?? 0);
         let damage = hurt ? r.damageHurt : r.damage;
+        let cut = []; //"Evasion", "Uncanny Dodge": shown with the damage
         if(damage != null && saved !== null)
         {
             took = saved ? (r.half ? Math.floor(damage / 2) : 0) : damage;
+            if(r.half && r.ability == "DexteritySave" && dodgesOf(tokenId).evasion){took = saved ? 0 : Math.floor(damage / 2); cut.push("Evasion");}
+            if(dodge && took){took = Math.floor(took / 2); cut.push("Uncanny Dodge");}
             if(targetMods(tokenId).resist == "all" && took){took = Math.floor(took / 2);}
             takeDamage(tokenId, took);
         }
@@ -276,7 +311,7 @@ async function rollSaves(id, r, picked)
 
         let rolled = `${adv ? `${adv == "adv" ? "Advantage" : "Disadvantage"} (${first}, ${second}) ` : ""}${die}${signed(mod)}${fx.shown ? ` ${fx.shown}` : ""}${drunk ? ` +${drunk} (drinks)` : ""} = **${total}**`;
         let outcome = saved === null ? "" : saved ? "saved" : "failed";
-        let dmgText = damage != null && saved !== null ? (took ? `, takes **${took}** damage${hurt ? " (already hurt)" : ""}` : ", no damage") : "";
+        let dmgText = damage != null && saved !== null ? (took ? `, takes **${took}** damage${hurt ? " (already hurt)" : ""}` : ", no damage") + (cut.length ? ` (${cut.join(", ")})` : "") : "";
         lines.push(`${nameOf(tokenId)}: ${rolled}, ${outcome}${dmgText}.${effectLines.length ? ` ${effectLines.join(" ")}` : ""}`);
         shownLines.push(`<li><b>${esc(nameOf(tokenId))}</b>: ${esc(rolled.replace(/\*\*/g, ""))}, <b>${outcome}</b>${esc(dmgText.replace(/\*\*/g, ""))}${effectLines.length ? `<br><span class="saveFx">${esc(effectLines.join(" "))}</span>` : ""}</li>`);
 
