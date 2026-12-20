@@ -2070,6 +2070,7 @@ function switchToMatch()
     if((spellLevel ?? curClass) && names(all?.[spellLevel ?? curClass]).some((key) => key.toLowerCase().includes(lower))){return;} //Already showing
     let groups = Object.entries(all ?? {}).filter(([, list]) => names(list).some((key) => key.toLowerCase().includes(lower)));
     let best = groups.find(([, list]) => names(list).some((key) => key.toLowerCase() == lower)) ?? groups[0]; //An exact name first
+
     if(!best){return;}
     let tab = [...(kind == "spell" ? spellBtn : actionBtn)].filter((b) => !b.classList.contains("create")).find((b) => b.name == best[0]);
     if(!tab){return;}
@@ -2123,6 +2124,15 @@ async function searchLookup()
     {
         found = {group: elsewhere[0], name: Object.keys(elsewhere[1]).find((key) => key.toLowerCase().includes(lower))};
         note = `Found ${found.name} in ${isSpell ? (found.group == "0" ? "Cantrips" : `Lvl ${found.group}`) : found.group}.`;
+    }
+
+    //Enter on Abilities: no ability has it, but it's exactly the name of a spell in the site's list
+    //(not one picked from another website): show that spell. A homebrew ability that shares a
+    //spell's name is found above first, so it stays.
+    else if(!isSpell && Object.values(window.wholeSpells ?? {}).some((list) => Object.entries(list ?? {}).some(([key, entry]) => key != "hold" && key.toLowerCase() == lower && !entry?.source)) && document.querySelector('#actions .secondMenu[name="spells"]'))
+    {
+        document.querySelector('#actions .secondMenu[name="spells"]').click(); //Searches the spells and opens its level
+        return;
     }
 
     else
