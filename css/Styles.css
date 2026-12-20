@@ -3458,3 +3458,11 @@ body:not(.embedded) #cover #viewToken.customImg
     object-fit: cover;
     border-radius: 50%;
 }
+
+/* Token picture pickers (Change Token, the DM site's token forms): an uploaded picture of any
+   shape is cropped to a circle like the site's own token art, not shown as a square */
+.ddown-content.tokenChoices img, .imgPicker.tokenChoices img
+{
+    object-fit: cover;
+    border-radius: 50%;
+}

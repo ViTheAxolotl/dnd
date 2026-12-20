@@ -490,7 +490,7 @@ function makeImagePicker(fieldName, kind, input, {preview = true, onPick = null}
     button.id = `${fieldName}Picker`;
     button.style.margin = "5px";
 
-    panel.classList = "imgPicker";
+    panel.classList = kind == "tokens" ? "imgPicker tokenChoices" : "imgPicker"; //tokenChoices: uploaded pictures cropped to a circle (Styles.css)
     panel.id = `${fieldName}PickerGrid`;
 
     let keys = Object.keys(images).sort((a, b) => a.localeCompare(b, undefined, {numeric: true, sensitivity: "base"}));

@@ -3751,6 +3751,7 @@ function handleChangeToken()
         //Character pictures: a category dropdown at the top, opening on the current picture's category
         if(i == 0)
         {
+            selectDiv.classList.add("tokenChoices"); //Uploaded pictures cropped to a circle like the rest (Styles.css)
             let current = choices.find((c) => c.name == dropBtn.innerHTML);
             let filter = makeCategoryFilter(window.imgs, selectDiv, current?.category);
             selectDiv.prepend(filter);
