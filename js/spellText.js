@@ -79,7 +79,7 @@ export function codeSpellText(desc, higher, level)
 
     if(code)
     {
-        let found = desc.match(/(\d+d\d+)(\s*\+\s*your spellcasting (?:ability )?modifier)?/i);
+        let found = desc.match(/(\d+d\d+)(\s*(?:\+|plus)\s*your spellcasting (?:ability )?modifier)?/i);
         if(found)
         {
             base = found[1] + (found[2] ? "+$spellBonus$" : "");
@@ -91,7 +91,7 @@ export function codeSpellText(desc, higher, level)
     let lvl = parseInt(level) || 0;
     if(higher && base && lvl > 0)
     {
-        let step = higher.match(/(?:increases?|heals?) by (\d+d\d+)(?=[^.]*for (?:each|every) (?:spell )?slot level above)/i);
+        let step = higher.match(/(?:increases?|heals?) by (\d+d\d+)(?=[^.]*for (?:each|every) (?:spell )?slot (?:level )?above)/i);
         if(step){higher = higher.replace(step[1], `{@scaledamage ${base}|${lvl}-9|${step[1]}}`);}
     }
 
@@ -125,7 +125,9 @@ export function parseSpellText(raw)
     if(i < lines.length)
     {
         let first = lines[i];
-        let m = first.match(/^(.*?)\s+((?:level\s*\d|\d(?:st|nd|rd|th)[- ]level|\w+\s+cantrip|cantrip)\b.*)$/i);
+        //Not a name: a "Source: ..." line, breadcrumbs, or the level line on its own (copied from below the title)
+        let notName = SPELL_END.test(first) || first.includes("»") || /^(?:level\s*\d|\d(?:st|nd|rd|th)[- ]level|\w+\s+cantrip|cantrip)\b/i.test(first);
+        let m = notName ? null : first.match(/^(.*?)\s+((?:level\s*\d|\d(?:st|nd|rd|th)[- ]level|\w+\s+cantrip|cantrip)\b.*)$/i);
         if(m && m[1].trim().length <= 60)
         {
             i++;
@@ -137,13 +139,19 @@ export function parseSpellText(raw)
             out.school = school ? school[1] : rest;
             if(school?.[2]){lines.splice(i, 0, school[2]);}
         }
-        else if(first.length <= 60 && !/[.!?]$/.test(first) && !SPELL_LABELS[first.toLowerCase().replace(/\s*:.*$/, "")]){out.name = first; i++;}
+        else if(!notName && first.length <= 60 && !/[.!?]$/.test(first) && !SPELL_LABELS[first.toLowerCase().replace(/\s*:.*$/, "")]){out.name = first; i++;}
     }
 
     for(; i < lines.length; i++)
     {
         let line = lines[i];
-        if(SPELL_END.test(line)){break;}
+        if(line.includes("»")){continue;} //A site's breadcrumbs ("Home » All Spells » Astral Flood")
+        if(SPELL_END.test(line))
+        {
+            if(body.length == 0 && !/^(?:spell lists?|classes|available for)\b/i.test(line)){continue;} //"Source: ..." above the spell
+            if(body.length > 0){break;}
+            continue;
+        }
 
         //"Casting Time: Action", or "CASTING TIME" with the value on the next line. A label still
         //counts after the text has started if its box is empty and the line is short.
@@ -166,7 +174,13 @@ export function parseSpellText(raw)
         }
 
         //Level / school on its own line ("4th-level evocation", "Level 4 Evocation")
-        if(!out.level && body.length == 0 && levelFrom(line) !== "" && line.length < 40){out.level = levelFrom(line); continue;}
+        //("Level 3 Evocation (Bard, Cleric, Wizard)" can be long: it still counts when it starts with the level)
+        if(!out.level && body.length == 0 && levelFrom(line) !== "" && (line.length < 40 || /^(?:level\s*\d|\d(?:st|nd|rd|th)[- ]level|\w+\s+cantrip)\b/i.test(line)))
+        {
+            out.level = levelFrom(line);
+            if(!out.school){out.school = (line.replace(/level\s*\d|\d(?:st|nd|rd|th)[- ]level|cantrip/i, "").trim().match(/^\w+/) ?? [""])[0];}
+            continue;
+        }
 
         //D&D Beyond puts the material in a footnote: "Components: V, S, M *" ... "* - (a pinch of sand)"
         let note = line.match(/^\*\s*-?\s*\(?(.*?)\)?\s*$/);
