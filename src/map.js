@@ -276,7 +276,13 @@ function addTokens()
 
     for(let key of Object.keys(window.wholeDB))
     {
-        if(key == "map") {document.getElementById("grid").src = imgs["mapName"][window.wholeDB[key]];}
+        if(key == "map")
+        {
+            //Only when the map changes: setting the same picture again reloads it, so the floor
+            //flashed on every move
+            let grid = document.getElementById("grid"), url = imgs["mapName"][window.wholeDB[key]];
+            if(url && grid.getAttribute("src") != url){grid.src = url;}
+        }
         else{addCharacter(window.wholeDB[key], false);}     
     }
 

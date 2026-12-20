@@ -2372,9 +2372,28 @@ function handlePasteStatBlock()
             let template = JSON.parse(JSON.stringify({picture, stats, statBlock: parsed})); //(no undefined values: the database refuses them)
             await setDoc(`templates/${tKey}`, template);
             templates[tKey] = template;
+
+            //And a Preset Token, so it can be put on the map from Preset Tokens. It has no sheet of
+            //its own (the template gives it one when it's placed), so moveMonsterPresets leaves it be.
+            //Importing the same monster again updates its preset instead of adding another.
+            let token = statBlockToPreset(parsed, picture);
+            delete token.statBlock;
+            delete token.stats;
+            token.border = document.getElementById("statBorder")?.value || "red";
+            let presets = window.top.parent.wholePre ?? {};
+            let id = Object.keys(presets).find((k) => presets[k]?.name == picture && presets[k]?.title == token.title);
+            if(!id)
+            {
+                let base = camelKey(parsed.name, "monster");
+                id = base;
+                for(let n = 1; presets[id] != undefined; n++){id = `${base}${n}`;}
+            }
+            token.id = id;
+            await setDoc(`preset/${id}`, token);
+            presets[id] = token;
             let folder = await saveMonsterFolder(parsed);
 
-            let notes = [`Saved <b>${parsed.name}</b> as a template for the picture <b>${picture}</b> (HP ${stats.maxHp}, AC ${stats.AC}). Every token you put on the map with that picture gets its sheet.`];
+            let notes = [`Saved <b>${parsed.name}</b> as a template for the picture <b>${picture}</b> (HP ${stats.maxHp}, AC ${stats.AC}), and to Preset Tokens as <b>${id}</b>. Every token you put on the map with that picture gets its sheet.`];
             if(pictureNote){notes.push(pictureNote);}
             notes.push(`Folder <b>${parsed.name}</b> ${folder.created ? "created" : "updated"}: ${folder.spells} spell${folder.spells == 1 ? "" : "s"}, ${folder.abilities} abilit${folder.abilities == 1 ? "y" : "ies"}.`);
             if(folder.missing.length > 0){notes.push(`Not in the spell list or on Open5e, so left out: ${folder.missing.join(", ")}.`);}
