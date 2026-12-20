@@ -2002,6 +2002,30 @@ function handleSearch()
 
     for(let key of document.getElementsByClassName("card-body")){key.onclick = handleCardClick;} //Changes onclick to what it needs to be
     showOnlineResults(search);
+    addCreateButton(search);
+}
+
+/**
+ * "Create Spell" / "Create Action" at the bottom of the search results: the same editor as
+ * the ★ tab's Create New button (saves to their favourites), with the searched name filled in.
+ */
+function addCreateButton(search)
+{
+    let term = search.replace(/\s+/g, " ").trim();
+    if(quickAction || favorite || searchFromCard || !term || (!spellLevel && !curClass)){return;}
+    let kind = spellLevel ? "spell" : "ability";
+    let group = spellLevel ?? curClass;
+    let row = document.createElement("div");
+    row.id = "searchCreate";
+    let button = document.createElement("button");
+    button.type = "button";
+    button.className = "gridButton";
+    button.textContent = spellLevel ? "Create Spell" : "Create Action";
+    button.onclick = () => editFavorite(kind, /\((2024 Wiki|Open5e|D&D Wiki|online)\)$/.test(term) ? null : {name: toTitleCase(term)}, group, "");
+    let hint = document.createElement("p");
+    hint.textContent = `Can't find it? Make your own ${spellLevel ? "spell" : "action"}: it's saved to your favourites (★).`;
+    row.append(hint, button);
+    document.getElementById("cards").appendChild(row);
 }
 
 /**
