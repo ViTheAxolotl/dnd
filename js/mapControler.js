@@ -294,45 +294,68 @@ function init()
 }
 
 /**
- * The dropdown next to the name: every token this person can control (the DM: all of them,
- * creatures first and scenery after; a player: their own token and summons). Picking one takes
- * control of it, like clicking it on the map, for a token that's hard to click (under a wall).
+ * Tokens on the map for a list, sorted: creatures (and characters) first by name, then the
+ * scenery (walls, floors, items: the invisible border). `keep(id)` filters them. Each comes with
+ * a label like "Arcane Guard (10L)".
+ */
+function sortedTokens(keep = () => true)
+{
+    let db = window.wholeDB ?? {};
+    let label = (id) => `${window.wholeChar?.[id]?.["charName"] || toTitleCase(id)} (${db[id]["xPos"] ?? "?"}${db[id]["yPos"] ?? ""})`;
+    let ids = Object.keys(db).filter((id) => db[id] && typeof db[id] == "object" && !["map", "spawnPoint", "invisible"].includes(id) && db[id]["name"] && keep(id))
+        .sort((x, y) => label(x).localeCompare(label(y), undefined, {numeric: true}));
+    return {label, creatures: ids.filter((id) => db[id]["border"] != "invisible"), scenery: ids.filter((id) => db[id]["border"] == "invisible")};
+}
+
+/**
+ * The ▾ next to the name: every token this person can control (the DM: all of them, creatures
+ * first and scenery after; a player: their own token and summons). Picking one takes control of
+ * it, like clicking it on the map: handy for a token that's hard to click (under a wall).
  */
 function setUpTokenSwitch()
 {
-    let box = document.getElementById("tokenSwitch");
-    if(!box){return;}
+    let btn = document.getElementById("tokenSwitchBtn");
+    let menu = document.getElementById("tokenMenu");
+    if(!btn || !menu){return;}
+    let mine = (id) =>
+    {
+        if(window.player == "Vi"){return true;}
+        if(id == window.wholeChar?.[window.player]?.["token"]?.["id"] || id == window.player){return true;}
+        let title = String(window.wholeDB?.[id]?.["title"] ?? "");
+        return title.slice(title.indexOf(":") + 1).split(",")[0].trim() == window.player; //A summon: its status starts with their name
+    };
+    let esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+    let close = () => {menu.hidden = true; btn.setAttribute("aria-expanded", "false");};
     let fill = () =>
     {
-        let db = window.wholeDB ?? {};
+        let {label, creatures, scenery} = sortedTokens(mine);
         let current = window.wholeChar?.[window.player]?.["currentToken"];
-        let mine = (id) =>
-        {
-            if(window.player == "Vi"){return true;}
-            if(id == window.wholeChar?.[window.player]?.["token"]?.["id"] || id == window.player){return true;}
-            let title = String(db[id]?.["title"] ?? "");
-            return title.slice(title.indexOf(":") + 1).split(",")[0].trim() == window.player; //A summon: its status starts with their name
-        };
-        let label = (id) => `${window.wholeChar?.[id]?.["charName"] || toTitleCase(id)} (${db[id]["xPos"] ?? "?"}${db[id]["yPos"] ?? ""})`;
-        let ids = Object.keys(db).filter((id) => db[id] && typeof db[id] == "object" && !["map", "spawnPoint", "invisible"].includes(id) && db[id]["name"] && mine(id))
-            .sort((a, b) => label(a).localeCompare(label(b)));
-        let creatures = ids.filter((id) => db[id]["border"] != "invisible"), scenery = ids.filter((id) => db[id]["border"] == "invisible");
-        let option = (id) => `<option value="${id.replace(/"/g, "&quot;")}"${id == current ? " selected" : ""}>${label(id).replace(/</g, "&lt;")}</option>`;
-        box.innerHTML = (ids.includes(current) ? "" : `<option value="" selected>Switch token…</option>`)
-            + creatures.map(option).join("")
-            + (scenery.length ? `<optgroup label="Scenery">${scenery.map(option).join("")}</optgroup>` : "");
-        box.hidden = ids.length < 2 && ids.includes(current); //Nothing else to switch to
+        let item = (id) => `<button type="button" class="tokenMenuItem${id == current ? " current" : ""}" data-id="${esc(id)}">${esc(label(id))}</button>`;
+        menu.innerHTML = creatures.map(item).join("") + (scenery.length ? `<div class="tokenMenuGroup">Scenery</div>${scenery.map(item).join("")}` : "");
+        return creatures.length + scenery.length;
     };
-    fill();
-    box.addEventListener("pointerdown", fill); //Fresh each time it opens (tokens move, appear, go)
-    box.addEventListener("focus", fill);
-    box.onchange = () =>
+    btn.hidden = fill() < 2; //Nothing else to switch to
+    btn.onclick = (e) =>
     {
-        let id = box.value;
-        if(!id || id == window.wholeChar?.[window.player]?.["currentToken"]){return;}
+        e.stopPropagation();
+        if(!menu.hidden){close(); return;}
+        fill(); //Fresh each time (tokens move, appear, go)
+        menu.hidden = false;
+        btn.setAttribute("aria-expanded", "true");
+        menu.querySelector(".current")?.scrollIntoView({block: "nearest"});
+    };
+    menu.onclick = (e) =>
+    {
+        e.stopPropagation();
+        let id = e.target.closest(".tokenMenuItem")?.dataset.id;
+        if(!id){return;}
+        close();
+        if(id == window.wholeChar?.[window.player]?.["currentToken"]){return;}
         setDoc(`playerChar/${window.player}/currentToken`, id);
         location.reload();
     };
+    document.addEventListener("click", () => {if(!menu.hidden){close();}});
+    document.addEventListener("keydown", (e) => {if(e.key == "Escape" && !menu.hidden){close();}});
 }
 
 /**
@@ -2524,9 +2547,18 @@ function handleTargetButton()
     title.innerHTML = "Choose the Targets";
     div.appendChild(title);
 
-    for(let token of Object.keys(window.wholeDB))
+    //Creatures first by name, then the scenery under its own heading (like the ▾ by the name)
+    let {label: tokenLabel, creatures, scenery} = sortedTokens();
+    for(let token of [...creatures, ...(scenery.length ? ["@scenery"] : []), ...scenery])
     {
-        if(!["invisible", "map", "spawnPoint"].includes(token))
+        if(token == "@scenery")
+        {
+            let heading = document.createElement("h6");
+            heading.classList = "targetGroup";
+            heading.textContent = "Scenery";
+            div.appendChild(heading);
+            continue;
+        }
         {
             let select = document.createElement("input");
             select.type = "checkbox";
@@ -2542,7 +2574,7 @@ function handleTargetButton()
             label.innerHTML = `${token}: Position: ${window.wholeDB[token].xPos}, ${window.wholeDB[token].yPos}`;*/
             label.appendChild(select);
 
-            let labelText = document.createTextNode(`${token}: Position: ${window.wholeDB[token].xPos}, ${window.wholeDB[token].yPos}`);
+            let labelText = document.createTextNode(tokenLabel(token));
             label.appendChild(labelText);
 
             let br = document.createElement("br");

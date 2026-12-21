@@ -736,15 +736,23 @@ table, .itemSearch, #itemImg
     height: 12vh;
 }
 
-/* Character name above the tabs, with the token switcher beside it */
+/* Character name above the tabs, with the token switcher (▾) beside it */
 #controls #name
 {
     font-size: clamp(1.8rem, 3.4vw, 2.4rem);
     margin: 4px 0 14px;
 }
-#controls #nameRow { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
-#controls #nameRow #name { margin-bottom: 14px; }
-#controls #tokenSwitch { max-width: 13em; margin: 4px 0 14px; padding: 3px 8px; font-size: .95rem; cursor: pointer; background: #ead9b4; color: #2b1d12; border: 1px solid #8a6a3a; border-radius: 6px; }
+#controls #nameRow { position: relative; font-size: clamp(1.8rem, 3.4vw, 2.4rem); margin: 4px 0 14px; }
+#controls #nameRow #name { margin: 0; font-size: inherit; }
+#controls #nameRow #tokenSwitchBtn { display: inline-block; width: auto; min-width: 0; height: auto; float: none; font: 1rem/1 sans-serif; vertical-align: middle; margin-left: 10px; padding: 4px 8px; background: transparent; color: var(--brass, #d9b46a); border: 1px solid var(--brass-dim, #8a6a3a); border-radius: 6px; cursor: pointer; }
+#controls #nameRow #tokenSwitchBtn:hover, #controls #nameRow #tokenSwitchBtn[aria-expanded="true"] { background: rgba(217, 180, 106, .15); }
+#controls #tokenMenu { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); z-index: 2500; min-width: 14em; max-height: 60vh; overflow-y: auto; margin-top: 6px; padding: 4px; background: #f3e7c9; border: 1px solid var(--brass-dim, #8a6a3a); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); text-align: left; font: 1rem var(--font-body, serif); font-variant: normal; text-transform: none; letter-spacing: normal; }
+#controls #tokenMenu[hidden] { display: none; }
+#controls .tokenMenuItem { display: block; width: 100%; text-align: left; padding: 4px 10px; background: none; border: 0; border-radius: 4px; color: #2b1d12; cursor: pointer; }
+#controls .tokenMenuItem:hover { background: rgba(138, 106, 58, .2); }
+#controls .tokenMenuItem.current { font-weight: bold; background: rgba(138, 106, 58, .3); }
+#controls .tokenMenuGroup, #targetsDiv .targetGroup { margin: 6px 10px 2px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; opacity: .7; }
+#controls .tokenMenuGroup { color: #5a4026; border-top: 1px solid rgba(138, 106, 58, .4); padding-top: 6px; }
 
 /* Stats tab */
 #stats > table
