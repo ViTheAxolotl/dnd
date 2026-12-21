@@ -16,7 +16,8 @@
  *    spell/ability), expires (round it ends, from the turn order) or null, conc (concentration)}
  * mods: attack, damage, save, check ("1d4", "-1d4", "+2"), ac (number), adv, dis (on its own
  * attacks), grantAdv, grantDis (attacks against it), resist ("bps" weapons, "all"), weaponOnly,
- * reroll (reroll dice at or below this once), min (treat lower dice as this), notes [text].
+ * reroll (reroll dice at or below this once), min (treat lower dice as this), notes [text],
+ * once (used up by the first roll it adds to: Bardic Inspiration).
  */
 import { setDoc, deleteDoc } from './viMethods.js';
 
@@ -50,7 +51,7 @@ export function roundsFrom(duration, text = "")
     if(/instant/i.test(d)){return null;}
     let t = String(text ?? "");
     if(/until (?:the (?:start|end) of )?(?:your|its|the target's|their) next turn|during this turn/i.test(t)){return 1;}
-    m = t.match(/\bfor (?:up to )?(\d+) (round|minute|hour|day)s?\b/i) ?? t.match(/\b(?:lasts?|active) (?:for )?(\d+) (round|minute|hour|day)s?\b/i);
+    m = t.match(/\bfor (?:up to )?(\d+) (round|minute|hour|day)s?\b/i) ?? t.match(/\b(?:lasts?|active) (?:for )?(\d+) (round|minute|hour|day)s?\b/i) ?? t.match(/\bwithin the next (\d+) (round|minute|hour|day)s?\b/i);
     if(m){return parseInt(m[1]) * ROUNDS[m[2].toLowerCase()];}
     if(/until (?:the spell|it) ends|for the duration/i.test(t)){return d ? null : 10;}
     return null;
@@ -66,6 +67,20 @@ export function readMods(text)
     let add = (who, mods) => {let last = found.find((f) => f.who == who); if(last){merge(last.mods, mods);} else{found.push({who, mods});}};
 
     let conditional = (s, at) => /\b(?:if|unless|as long as|while)\b[^,;]*$/i.test(s.slice(0, Math.max(0, at)));
+
+    //A die given to someone to add to one later roll (Bardic Inspiration): "gains one Bardic
+    //Inspiration die, a d6 ... add the number rolled to one ability check, attack roll, or saving throw"
+    let gift = String(text ?? "").match(/\b(?:gains?|gets?|receives?) (?:one|a|an) [\w'’ ]*?\bdie\b,?\s*(?:an? )?(d\d+)/i);
+    let addTo = String(text ?? "").match(/\badd (?:the number rolled|the roll|it|that number)[^.]*/i)?.[0] ?? "";
+    if(gift && /attack roll|saving throw|ability check/i.test(addTo))
+    {
+        let d = `+1${gift[1].toLowerCase()}`;
+        let mods = {once: true};
+        if(/attack roll/i.test(addTo)){mods.attack = d;}
+        if(/saving throw/i.test(addTo)){mods.save = d;}
+        if(/ability check/i.test(addTo)){mods.check = d;}
+        add("targets", mods);
+    }
 
     for(let s of sentences(text))
     {
@@ -173,6 +188,7 @@ export function describeMods(mods)
     if(mods.reroll){parts.push(`rerolls ${mods.reroll == 2 ? "1s and 2s" : "1s"} on damage`);}
     if(mods.min){parts.push(`damage dice count as at least ${mods.min}`);}
     if(mods.conditions?.length){parts.unshift(mods.conditions.join(", "));}
+    if(mods.once && parts.length){parts[0] += " (one roll)";}
     if(mods.only){parts.push(`(${mods.only.replace(/\b\w/g, (c) => c.toUpperCase())} only)`);}
     return parts.join(", ") || (mods.notes ?? []).join("; ");
 }
@@ -263,6 +279,15 @@ export function applyLasting({user, userName, targets, entry, saveSpell = false}
 
     for(let {who, mods} of found)
     {
+        if(mods.once)
+        {
+            //"The die becomes a d8 at the 5th level, a d10 at the 10th level...": the user's level picks it
+            let stats = window.wholeChar?.[window.player]?.["stats"] ?? {};
+            let level = parseInt(String(stats["class"] ?? "").match(/\bbard\b[^\d/]*(\d+)/i)?.[1] ?? stats["lv"]) || 1;
+            let best = null;
+            for(let m of text.matchAll(/\b(d\d+) at (?:the )?(\d+)(?:st|nd|rd|th)? level/gi)){if(parseInt(m[2]) <= level){best = m[1].toLowerCase();}}
+            if(best){for(let k of ["attack", "save", "check"]){if(mods[k]){mods[k] = `+1${best}`;}}}
+        }
         if(who == "mark")
         {
             if(!others.length){continue;}
@@ -361,7 +386,7 @@ export function modsForUse({user, who, name, description, isSpell})
     let lower = String(name ?? "").toLowerCase();
     let fits = (mods) => (!mods.only || lower.includes(mods.only) || mods.only.includes(lower)) && (!mods.weaponOnly || !isSpell);
 
-    for(let e of effectsOn(user)){if(fits(e.mods ?? {})){list.push({name: e.name, mods: e.mods, vs: e.vs});}}
+    for(let e of effectsOn(user)){if(fits(e.mods ?? {})){list.push({name: e.name, mods: e.mods, vs: e.vs, id: e.id});}}
 
     //The ability's own lasting-free modifiers ("reroll the die if it rolls a 1", "push it 5 feet")
     if(roundsFrom(null, description) == null)
@@ -415,6 +440,7 @@ export function saveBonus(tokenId, isSave)
         if(!d){continue;}
         let r = rollBonus(d);
         total += r.total; shown += `${r.shown} (${e.name})`; names.push(e.name);
+        if(e.mods.once){endEffect(tokenId, e.id);} //Bardic Inspiration: used up
     }
     return {total, shown, names};
 }

@@ -31,7 +31,7 @@ import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBe
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes, codeSpellText, codeAbilityText } from './spellText.js';
 import { searchOnline, loadOnline, siteOf } from './onlineSearch.js';
-import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut } from './effects.js';
+import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut, endEffect } from './effects.js';
 import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
@@ -2937,25 +2937,21 @@ function handleUseAction(targets, manual = null)
             //Bonus dice to hit (Bless, Bane, Magic Weapon)
             for(let u of useMods)
             {
-                if(u.mods.attack){let r = rollBonus(u.mods.attack); accurcy = addToRoll(accurcy, r.total, ` ${r.shown} (${u.name})`);}
+                if(u.mods.attack){let r = rollBonus(u.mods.attack); accurcy = addToRoll(accurcy, r.total, ` ${r.shown} (${u.name})`); if(u.mods.once && u.id){endEffect(userToken, u.id);}}
             }
             
-            // Cantrips get stronger at levels 5, 11 and 17: use the matching part of the description.
+            // Cantrips get stronger at levels 5, 11 and 17: use the matching part of the description
+            // when it has its own roll code ("At 5th level ... {@damage 2d10}"), else multiply the
+            // base dice ("The damage increases by 1d8 when you reach levels 5 (2d8)..." in 2024 spells).
             if(spellLevel == "0")
             {
-                if(parseInt(window.wholeChar[window.player]["stats"]["lv"]) >= 17)
+                let lv = parseInt(window.wholeChar[window.player]["stats"]["lv"]) || 1;
+                let tier = lv >= 17 ? 4 : lv >= 11 ? 3 : lv >= 5 ? 2 : 1;
+                if(tier > 1)
                 {
-                    description = description.slice(description.indexOf("17th level"));
-                }
-
-                else if(parseInt(window.wholeChar[window.player]["stats"]["lv"]) >= 11)
-                {
-                    description = description.slice(description.indexOf("11th level"));
-                }
-
-                else if(parseInt(window.wholeChar[window.player]["stats"]["lv"]) >= 5)
-                {
-                    description = description.slice(description.indexOf("5th level"));
+                    let at = description.indexOf(["", "", "5th level", "11th level", "17th level"][tier]);
+                    if(at >= 0 && description.slice(at).includes("{@damage")){description = description.slice(at);}
+                    else{description = description.replace(/\{@damage (\d+)d(\d+)/i, (whole, count, die) => `{@damage ${parseInt(count) * tier}d${die}`);}
                 }
             }
 

@@ -246,7 +246,8 @@ export function codeAbilityText(desc)
         return out.replace(dice, (whole, d) => `{@damage ${tight(d)}}`);
     }
 
-    if(/saving throw/i.test(out))
+    //A save the targets have to make (not "add the number rolled to ... a saving throw", Bardic Inspiration)
+    if(/saving throw/i.test(out) && /\bDC\b|must (?:make|succeed)|makes? an? [\w ]*saving throw|saving throw against|succeed on an? [\w ]*saving throw/i.test(out))
     {
         let dc = out.match(/\bDC\s*(\d+)\b/);
         if(dc){out = out.replace(dc[0], `{DC${dc[1]}}`);}
