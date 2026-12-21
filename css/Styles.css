@@ -3494,7 +3494,7 @@ body:not(.embedded) #cover #viewToken.customImg
 #gridMap img.statusBadge { width: 26px; height: 26px; margin-top: 52px; z-index: 1100; opacity: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); cursor: pointer; }
 
 /* Status menu: condition toggles in the Conditions, Size & Position card */
-.statusConditions { margin-top: 8px; text-align: center; }
-.statusConditions .statusLabel { display: block; width: auto; text-align: center; }
+.statusConditions { margin-top: 8px; }
+.statusConditions .statusLabel { display: block; width: auto; text-align: left; } /* Lined up with Size and Layer; only the buttons are centred */
 .statusCondGrid { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 6px; }
 .statusCondGrid .statusChip { flex: 0 0 auto; width: auto !important; min-width: 0; margin: 0; padding: 3px 10px; font-size: .82em; white-space: nowrap; } /* As wide as its word, so it never spills out */
