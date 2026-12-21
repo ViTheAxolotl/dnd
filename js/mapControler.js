@@ -134,7 +134,7 @@ export function setWholeCharCont(data)
     showSlotBar();
     showTrackers();
     showEffects();
-    if(!firstRun){showControlledName(data); checkSaveRequests();}
+    if(!firstRun){showControlledName(data); checkSaveRequests(); refreshTokenSwitch();}
     let ac = document.getElementById("ac");
     ac.innerHTML = `${ac.title} ${data[window.player]["stats"]["AC"]}`;
 
@@ -312,6 +312,7 @@ function sortedTokens(keep = () => true)
  * first and scenery after; a player: their own token and summons). Picking one takes control of
  * it, like clicking it on the map: handy for a token that's hard to click (under a wall).
  */
+let refreshTokenSwitch = () => {};
 function setUpTokenSwitch()
 {
     let btn = document.getElementById("tokenSwitchBtn");
@@ -337,7 +338,11 @@ function setUpTokenSwitch()
             + (scenery.length ? `<button type="button" class="tokenMenuAll"${open ? " hidden" : ""}>Show all (${scenery.length} scenery)</button><div class="tokenMenuScenery"${open ? "" : " hidden"}><div class="tokenMenuGroup">Scenery</div>${scenery.map(item).join("")}</div>` : "");
         return creatures.length + scenery.length;
     };
-    btn.hidden = fill() < 2; //Nothing else to switch to
+    //Hidden when there's nothing else to switch to; checked again whenever the map or the characters
+    //change (the map may not have loaded yet when the page starts)
+    refreshTokenSwitch = () => {if(menu.hidden){btn.hidden = sortedTokens(mine).creatures.length + sortedTokens(mine).scenery.length < 2;}};
+    refreshTokenSwitch();
+    fill();
     btn.onclick = (e) =>
     {
         e.stopPropagation();
@@ -4524,6 +4529,7 @@ export function applyTemplates(tokens = window.wholeDB)
 /** The map changed (a monster's sheet, HP...): redraw what follows the controlled character. */
 export function refreshSheetViews()
 {
+    refreshTokenSwitch();
     if(firstRun){return;}
     showPortrait();
     showSlotBar();
