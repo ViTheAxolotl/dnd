@@ -331,7 +331,10 @@ function setUpTokenSwitch()
         let {label, creatures, scenery} = sortedTokens(mine);
         let current = window.wholeChar?.[window.player]?.["currentToken"];
         let item = (id) => `<button type="button" class="tokenMenuItem${id == current ? " current" : ""}" data-id="${esc(id)}">${esc(label(id))}</button>`;
-        menu.innerHTML = creatures.map(item).join("") + (scenery.length ? `<div class="tokenMenuGroup">Scenery</div>${scenery.map(item).join("")}` : "");
+        //Scenery (walls, floors, items) waits behind Show all, unless it's what you're controlling
+        let open = scenery.includes(current);
+        menu.innerHTML = creatures.map(item).join("")
+            + (scenery.length ? `<button type="button" class="tokenMenuAll"${open ? " hidden" : ""}>Show all (${scenery.length} scenery)</button><div class="tokenMenuScenery"${open ? "" : " hidden"}><div class="tokenMenuGroup">Scenery</div>${scenery.map(item).join("")}</div>` : "");
         return creatures.length + scenery.length;
     };
     btn.hidden = fill() < 2; //Nothing else to switch to
@@ -347,6 +350,12 @@ function setUpTokenSwitch()
     menu.onclick = (e) =>
     {
         e.stopPropagation();
+        if(e.target.closest(".tokenMenuAll"))
+        {
+            e.target.closest(".tokenMenuAll").hidden = true;
+            menu.querySelector(".tokenMenuScenery").hidden = false;
+            return;
+        }
         let id = e.target.closest(".tokenMenuItem")?.dataset.id;
         if(!id){return;}
         close();
@@ -2553,10 +2562,22 @@ function handleTargetButton()
     {
         if(token == "@scenery")
         {
+            //Scenery (walls, floors, items) waits behind Show all
+            let all = document.createElement("button");
+            all.type = "button";
+            all.classList = "gridButton targetShowAll";
+            all.textContent = `Show all (${scenery.length} scenery)`;
+            let box = document.createElement("div");
+            box.classList = "targetScenery";
+            box.hidden = true;
+            all.onclick = () => {all.remove(); box.hidden = false;};
             let heading = document.createElement("h6");
             heading.classList = "targetGroup";
             heading.textContent = "Scenery";
-            div.appendChild(heading);
+            box.appendChild(heading);
+            div.appendChild(all);
+            div.appendChild(box);
+            div = box; //The scenery's ticks go inside it
             continue;
         }
         {

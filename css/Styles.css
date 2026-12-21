@@ -752,6 +752,10 @@ table, .itemSearch, #itemImg
 #controls .tokenMenuItem:hover { background: rgba(138, 106, 58, .2); }
 #controls .tokenMenuItem.current { font-weight: bold; background: rgba(138, 106, 58, .3); }
 #controls .tokenMenuGroup, #targetsDiv .targetGroup { margin: 6px 10px 2px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; opacity: .7; }
+#controls .tokenMenuAll { display: block; width: 100%; margin-top: 4px; padding: 4px 10px; text-align: left; background: none; border: 0; border-top: 1px solid rgba(138, 106, 58, .4); color: #6b4a22; font-style: italic; cursor: pointer; }
+#controls .tokenMenuAll:hover { background: rgba(138, 106, 58, .2); }
+#controls .tokenMenuAll[hidden], #controls .tokenMenuScenery[hidden], #targetsDiv .targetScenery[hidden] { display: none; }
+#targetsDiv .targetShowAll { display: block; margin: 8px auto 4px; }
 #controls .tokenMenuGroup { color: #5a4026; border-top: 1px solid rgba(138, 106, 58, .4); padding-top: 6px; }
 
 /* Stats tab */
