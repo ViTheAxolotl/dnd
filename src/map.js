@@ -1022,7 +1022,8 @@ function drawDupCopy(char, character, rotate, x, y)
 let pendingDupCopies = [];
 
 /**
- * Clicking a Dup copy: pass the click on to the map picture at the same screen point, so it
+ * Clicking a Dup copy: pass the click on to a token under it (so a monster beside a repeated
+ * wall can still be picked), else to the map picture at the same screen point, so it
  * drops a bubble exactly like clicking empty map there (the browser works out the spot,
  * zoom included). Copies aren't tokens of their own, so they don't select anything.
  */
@@ -1032,7 +1033,9 @@ function clickMapUnderCopy(e)
     if(!grid){return;}
 
     e.stopPropagation();
-    grid.dispatchEvent(new MouseEvent("click", {clientX : e.clientX, clientY : e.clientY, screenX : e.screenX, screenY : e.screenY, bubbles : true, cancelable : true, view : window}));
+    //A real token under the copy (a monster standing by a repeated wall) gets the click; else the map
+    let under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.classList?.contains("tokens") && !el.classList.contains("dupCopy") && el.closest("#gridMap") && !el.closest("#mapGhost") && el.onclick && window.wholeDB?.[el.classList[1]]?.border != "invisible"); //(Not scenery: walls and floors have no border)
+    (under ?? grid).dispatchEvent(new MouseEvent("click", {clientX : e.clientX, clientY : e.clientY, screenX : e.screenX, screenY : e.screenY, bubbles : true, cancelable : true, view : window}));
 }
 
 

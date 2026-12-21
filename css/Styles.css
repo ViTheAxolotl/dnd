@@ -736,12 +736,15 @@ table, .itemSearch, #itemImg
     height: 12vh;
 }
 
-/* Character name above the tabs */
+/* Character name above the tabs, with the token switcher beside it */
 #controls #name
 {
     font-size: clamp(1.8rem, 3.4vw, 2.4rem);
     margin: 4px 0 14px;
 }
+#controls #nameRow { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
+#controls #nameRow #name { margin-bottom: 14px; }
+#controls #tokenSwitch { max-width: 13em; margin: 4px 0 14px; padding: 3px 8px; font-size: .95rem; cursor: pointer; background: #ead9b4; color: #2b1d12; border: 1px solid #8a6a3a; border-radius: 6px; }
 
 /* Stats tab */
 #stats > table

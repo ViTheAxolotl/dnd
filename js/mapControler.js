@@ -290,6 +290,49 @@ function init()
 
     for(let diceSelect of document.getElementsByClassName("diceSelect")){diceSelect.onclick = handleDiceSelect;}
     document.getElementById("questCard").onclick = handleLoadQuests;
+    setUpTokenSwitch();
+}
+
+/**
+ * The dropdown next to the name: every token this person can control (the DM: all of them,
+ * creatures first and scenery after; a player: their own token and summons). Picking one takes
+ * control of it, like clicking it on the map, for a token that's hard to click (under a wall).
+ */
+function setUpTokenSwitch()
+{
+    let box = document.getElementById("tokenSwitch");
+    if(!box){return;}
+    let fill = () =>
+    {
+        let db = window.wholeDB ?? {};
+        let current = window.wholeChar?.[window.player]?.["currentToken"];
+        let mine = (id) =>
+        {
+            if(window.player == "Vi"){return true;}
+            if(id == window.wholeChar?.[window.player]?.["token"]?.["id"] || id == window.player){return true;}
+            let title = String(db[id]?.["title"] ?? "");
+            return title.slice(title.indexOf(":") + 1).split(",")[0].trim() == window.player; //A summon: its status starts with their name
+        };
+        let label = (id) => `${window.wholeChar?.[id]?.["charName"] || toTitleCase(id)} (${db[id]["xPos"] ?? "?"}${db[id]["yPos"] ?? ""})`;
+        let ids = Object.keys(db).filter((id) => db[id] && typeof db[id] == "object" && !["map", "spawnPoint", "invisible"].includes(id) && db[id]["name"] && mine(id))
+            .sort((a, b) => label(a).localeCompare(label(b)));
+        let creatures = ids.filter((id) => db[id]["border"] != "invisible"), scenery = ids.filter((id) => db[id]["border"] == "invisible");
+        let option = (id) => `<option value="${id.replace(/"/g, "&quot;")}"${id == current ? " selected" : ""}>${label(id).replace(/</g, "&lt;")}</option>`;
+        box.innerHTML = (ids.includes(current) ? "" : `<option value="" selected>Switch token…</option>`)
+            + creatures.map(option).join("")
+            + (scenery.length ? `<optgroup label="Scenery">${scenery.map(option).join("")}</optgroup>` : "");
+        box.hidden = ids.length < 2 && ids.includes(current); //Nothing else to switch to
+    };
+    fill();
+    box.addEventListener("pointerdown", fill); //Fresh each time it opens (tokens move, appear, go)
+    box.addEventListener("focus", fill);
+    box.onchange = () =>
+    {
+        let id = box.value;
+        if(!id || id == window.wholeChar?.[window.player]?.["currentToken"]){return;}
+        setDoc(`playerChar/${window.player}/currentToken`, id);
+        location.reload();
+    };
 }
 
 /**
