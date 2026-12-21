@@ -505,18 +505,34 @@ const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (7
 
 /**
  * Puts the old pictures (the ghost) after the new ones, so lookups find the new tokens first,
- * and takes them away once every new picture has loaded and been drawn (or after 400 ms).
+ * and takes them away once every new picture has loaded and been drawn (or after 250 ms).
  */
 function showWhenDrawn(ghost)
 {
     if(!ghost.children.length){return;}
-    div.appendChild(ghost);
     let fresh = [...div.children].filter((c) => c instanceof HTMLImageElement && c.id != "grid");
+    //Only a picture drawn again exactly where it was keeps its old copy (it only covers its own new
+    //copy): a token that moved or changed shows in its new place straight away, never twice
+    //Where each token's ring is, old and new (an uploaded picture is sized into its ring a moment later, so the ring says where the token is)
+    let ringAt = (list) => {let at = {}; for(let el of list){if(el.classList.contains("border_")){at[el.classList[1]] ??= `${el.style.left},${el.style.top},${el.style.width},${el.style.height},${el.style.transform}`;}} return at;};
+    let oldRings = ringAt(ghost.children), newRings = ringAt(fresh);
+    let kind = (el) => el.className.replace(/\bcustomImg\b/, "").trim();
+    let place = (el, rings) => el.classList.contains("tokens") ? rings[el.classList[1]] : `${el.style.left},${el.style.top},${el.style.transform}`;
+    let same = (a, b) => a.src == b.src && kind(a) == kind(b) && place(a, oldRings) != null && place(a, oldRings) == place(b, newRings);
+    let unmatched = new Set(fresh);
+    for(let old of [...ghost.children])
+    {
+        let match = [...unmatched].find((n) => same(old, n));
+        if(match){unmatched.delete(match);}
+        else{old.remove();}
+    }
+    if(!ghost.children.length){return;}
+    div.appendChild(ghost);
     let ready = (img) => img.complete ? img.decode().catch(() => {}) : new Promise((done) => {img.addEventListener("load", done, {once: true}); img.addEventListener("error", done, {once: true});});
     let gone = false;
     let finish = () => {if(gone){return;} gone = true; requestAnimationFrame(() => requestAnimationFrame(() => ghost.remove()));}; //Two frames: an uploaded picture is fitted into its ring in the next one
     Promise.all(fresh.map(ready)).then(finish);
-    setTimeout(finish, 400);
+    setTimeout(finish, 250);
 }
 
 /**
