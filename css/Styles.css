@@ -3468,3 +3468,9 @@ body:not(.embedded) #cover #viewToken.customImg
     object-fit: cover;
     border-radius: 50%;
 }
+
+/* Hidden tokens, for those who can see them (the DM, the named character): faded with a purple
+   glow and a crossed-out eye, so it's clear the other players can't (src/map.js) */
+#gridMap img.hiddenSeen { opacity: .6; }
+#gridMap img.border_.hiddenSeen { filter: drop-shadow(0 0 3px #b48cff) drop-shadow(0 0 6px #b48cff); }
+#gridMap img.hiddenBadge { width: 22px; height: 22px; margin-left: 53px; margin-top: -3px; z-index: 1100; opacity: 1; }

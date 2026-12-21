@@ -501,6 +501,8 @@ function handleTurnTimer()
     div.appendChild(list);
 }
 
+//The badge on a Hidden token for those who can see it: a crossed-out eye
+const HIDDEN_BADGE = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11.5" fill="#2a1840" stroke="#c9a6ff" stroke-width="1.2"/><path d="M3.5 12s3.2-5.5 8.5-5.5S20.5 12 20.5 12s-3.2 5.5-8.5 5.5S3.5 12 3.5 12z" fill="none" stroke="#e8dcff" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="#e8dcff"/><path d="M5 19L19 5" stroke="#ff8fa3" stroke-width="2.2" stroke-linecap="round"/></svg>`);
 const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (73px site art)
 
 /**
@@ -723,6 +725,19 @@ function addCharacter(character, update)
                 {
                     image.src = window.imgs["tokens"]["invisible-"];
                 }
+            }
+
+            else
+            {
+                //Those who can see it (the DM, the named character) are shown that others can't:
+                //faded with a purple glow, and a crossed-out eye in its corner
+                for(let image of char){image.classList.add("hiddenSeen");}
+                let badge = document.createElement("img");
+                badge.src = HIDDEN_BADGE;
+                badge.classList = `tokens ${character["id"]} hiddenBadge`;
+                badge.title = `Hidden: only ${compName[0] || "the DM"} and the DM can see this`;
+                badge.decoding = "sync";
+                char.push(badge);
             }
         }
 
