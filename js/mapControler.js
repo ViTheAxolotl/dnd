@@ -2696,6 +2696,14 @@ function handleUseAction(targets, manual = null)
     else{listOf = db[curClass]; lastUse = lastAbility;}
     if(String(listOf?.[lastUse]?.["description"] ?? "").includes("{@respond}")){respondToSave(); return;}
 
+    //A spell with both versions written in ("... 5.5e Version: ..."): only the one picked at Select Targets
+    let both = manual ? null : versionsOf(richToCodes(listOf[lastUse]["description"]));
+    if(both)
+    {
+        let version = pickedVersion?.key == lastUse ? pickedVersion.version : "5e";
+        listOf = {...listOf, [lastUse]: {...listOf[lastUse], description: version == "5.5e" ? both.new : both.old}};
+    }
+
     let description = looseCodes(richToCodes(listOf[lastUse]["description"])); //Plain text with roll codes, even if written with formatting
     let entry = listOf[lastUse];
     //Written without roll codes ("Damage 1d8+4"): work them out, so it still rolls
@@ -3285,7 +3293,7 @@ function handleUseAction(targets, manual = null)
         if(useInfo.includes("</p><p>"))
         {
             useInfo = useInfo.replaceAll("</p><p>", "\n\n");
-            display = display.replaceAll("</p><p>", "\n\n");
+            if(display){display = display.replaceAll("</p><p>", "\n\n");} //(Not written yet when nothing rolled: it used to stop the cast here)
         }
 
         if(display === undefined) //Only label tags ({@skill Perception}): the plain message
@@ -4204,6 +4212,18 @@ function displayInteractive()
 }
 
 /**
+ * A spell written with both versions ("... {@enter} 5.5e Version: ..."): {old, new} texts, or null.
+ * pickedVersion is the one chosen at Select Targets for this use: {key, version: "5e" | "5.5e"}.
+ */
+let pickedVersion = null;
+function versionsOf(text)
+{
+    let parts = String(text ?? "").split(/(?:\{@enter\}\s*)?\b5\.5e\s+Version\s*:\s*/i);
+    if(parts.length < 2 || !parts[0].trim() || !parts[1].trim()){return null;}
+    return {old: parts[0].replace(/\{@enter\}\s*$/i, "").trim(), new: parts.slice(1).join(" ").trim()};
+}
+
+/**
  * First click on Select Targets: puts the player in "using" mode (clicking tokens now
  * picks targets), adds a second Use button above the map, and continues in useAbility().
  */
@@ -4239,9 +4259,28 @@ function useAbility()
     else
     {
         if(!canAct()){return;} //Unconscious from drinking (the Drunk Campaign)
+
+        //Both versions in one entry (Sleep, Counterspell...): ask which one, then cast it
+        let key = spellLevel ? lastSpell : lastAbility;
+        let entry = spellLevel ? db?.[spellLevel]?.[lastSpell] : db?.[curClass]?.[lastAbility];
+        if(entry && versionsOf(richToCodes(entry["description"])) && pickedVersion?.key != key)
+        {
+            let button = this;
+            showPopup({title: key, boxClass: "restPopup", message: "This has a 5e (2014) and a 5.5e (2024) version. Which one are you using?",
+                buttons: [{label: "5.5e (2024)", value: "5.5e", primary: true}, {label: "5e (2014)", value: "5e"}]})
+                .then((version) =>
+                {
+                    if(!version){return;} //Closed: nothing is cast, the targets stay picked
+                    pickedVersion = {key, version};
+                    useAbility.call(button);
+                });
+            return;
+        }
+
         this.onclick = displaySelect;
         if(window.player && window.player != "null"){setDoc(`playerChar/${window.player}/mode`, "waiting");}
         handleUseAction(targets);
+        pickedVersion = null; //Asked again next time
         actionDone(); //The Drunk Campaign: every 5th action is a drunk check
         emptyCards();
         document.getElementById("hideCover").click();
