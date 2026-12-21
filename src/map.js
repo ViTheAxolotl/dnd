@@ -716,10 +716,13 @@ function addCharacter(character, update)
 
         if(title.includes("Hidden"))
         {
-            let name = titleTxt.innerHTML.replaceAll(" ", "").slice(titleTxt.innerHTML.indexOf(":") + 1).split(",");
-            let compName = title.replaceAll(" ", "").slice(title.indexOf(":") + 1).split(",");
+            //"Hidden: Jane" shows it to Jane (and the DM); "Hidden" alone to the DM only. (It used to
+            //compare the first word of the token's status, e.g. "Top", with every word of the viewer's
+            //own status, so "Top, Hidden" spikes showed to every player whose status had "Top".)
+            let owner = (title.match(/Hidden\s*:\s*([^,]+)/i)?.[1] ?? "").replace(/\s+/g, "");
+            let viewerNames = [window.player, window.wholeChar?.[window.player]?.["currentToken"], window.wholeChar?.[window.player]?.["token"]?.["id"], titleTxt.innerHTML.replace(/^[^:]*:/, "").split(",")[0]].map((n) => String(n ?? "").replace(/\s+/g, "")).filter(Boolean);
 
-            if(!(name.includes(compName[0]) && compName[0] != "" || window.player == "Vi"))
+            if(!(owner != "" && viewerNames.includes(owner) || window.player == "Vi"))
             {
                 for(let image of char)
                 {
@@ -735,7 +738,7 @@ function addCharacter(character, update)
                 let badge = document.createElement("img");
                 badge.src = HIDDEN_BADGE;
                 badge.classList = `tokens ${character["id"]} hiddenBadge`;
-                badge.title = `Hidden: only ${compName[0] || "the DM"} and the DM can see this`;
+                badge.title = owner ? `Hidden: only ${owner} and the DM can see this` : "Hidden: only the DM can see this";
                 badge.decoding = "sync";
                 char.push(badge);
             }
@@ -1073,7 +1076,9 @@ function handleCharClick()
                 location.reload();
             }
         
-            else if(name.includes(compName[0]) && compName[0] != "")
+            //Their own token or a summon: its status starts with their name, the first word of their
+            //own status (not any word: "Top" is in most statuses, so doors and walls were taken over)
+            else if(compName[0] != "" && compName[0] == name[0])
             {
                 setDoc(`playerChar/${window.player}/currentToken`, this.classList[1]);
                 location.reload();

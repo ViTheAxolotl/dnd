@@ -290,7 +290,6 @@ function init()
 
     for(let diceSelect of document.getElementsByClassName("diceSelect")){diceSelect.onclick = handleDiceSelect;}
     document.getElementById("questCard").onclick = handleLoadQuests;
-    setUpTokenSwitch();
 }
 
 /**
@@ -313,6 +312,9 @@ function sortedTokens(keep = () => true)
  * it, like clicking it on the map: handy for a token that's hard to click (under a wall).
  */
 let refreshTokenSwitch = () => {};
+//Set up on its own, not at the end of init(), so nothing else going wrong at the start can keep it away
+try{setUpTokenSwitch();} catch(error){console.error(error);}
+setInterval(() => refreshTokenSwitch(), 3000); //And checked now and then, in case an update was missed
 function setUpTokenSwitch()
 {
     let btn = document.getElementById("tokenSwitchBtn");
@@ -323,7 +325,7 @@ function setUpTokenSwitch()
         if(window.player == "Vi"){return true;}
         if(id == window.wholeChar?.[window.player]?.["token"]?.["id"] || id == window.player){return true;}
         let title = String(window.wholeDB?.[id]?.["title"] ?? "");
-        return title.slice(title.indexOf(":") + 1).split(",")[0].trim() == window.player; //A summon: its status starts with their name
+        return title.split(",")[0].trim() == window.player; //A summon: its status starts with their name (as clicking it checks)
     };
     let esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
     let close = () => {menu.hidden = true; btn.setAttribute("aria-expanded", "false");};
