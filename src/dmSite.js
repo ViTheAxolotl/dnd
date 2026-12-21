@@ -1423,29 +1423,29 @@ function handleLoad()
 /**
  * Clears the current map and copies every token from the chosen save onto it.
  */
-function loadMap()
+async function loadMap()
 {
     let selectNames = document.getElementById("selectNames");
-    let cName = "";
-    cName = selectNames[selectNames.selectedIndex].value;
-    emptyCollection("currentMap");
+    if(!selectNames || selectNames.selectedIndex < 0){return;}
+    let cName = selectNames[selectNames.selectedIndex].value;
+    let button = this instanceof HTMLElement ? this : null;
+    if(button){button.disabled = true; button.innerHTML = "Loading…";}
 
-    watch(`${cName}/`, (snapshot) => 
+    //Waits for the saved board itself (it used to copy whatever had arrived after 90ms, often
+    //nothing, so Load had to be clicked several times; and its listener kept overwriting the map)
+    let saved = null;
+    try{saved = (await readOnce(`${cName}/`))?.val?.() ?? null;}catch(e){console.error(e);}
+    if(!saved || typeof saved != "object")
     {
-        const data = snapshot.val();
-        window.top.parent.wholeDB = data;
-    });
+        if(button){button.disabled = false; button.innerHTML = "Load";}
+        showPopup({title: "Load", message: `Couldn't read the saved board "${cName}". Try again.`});
+        return;
+    }
 
-    setTimeout(() => 
-    {  
-        temp = window.top.parent.wholeDB;
-        for(let key of Object.keys(temp))
-        {
-            setDoc(`currentMap/${key}`, temp[key]);
-        }
-
-        handleDone();
-    }, 90);
+    //One write replaces the whole map, so there's no moment with a half-built board
+    await setDoc("currentMap", saved);
+    window.top.parent.wholeDB = saved;
+    handleDone();
 }
 
 /**

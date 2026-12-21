@@ -31,7 +31,7 @@ import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBe
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes, codeSpellText, codeAbilityText } from './spellText.js';
 import { searchOnline, loadOnline, siteOf } from './onlineSearch.js';
-import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut, endEffect, addEffect, conditionMods, wakeOnDamage } from './effects.js';
+import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut, endEffect, addEffect, conditionMods, wakeOnDamage, effectsOn } from './effects.js';
 import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
@@ -1412,6 +1412,47 @@ const STATUS_SELECTS =
     {label: "Layer", options: ["Normal", "Top", "Bottom"], hint: "Above or below other tokens"}
 ];
 
+// Conditions put on the token by hand (saved as lasting effects, so they show as icons on the map
+// and change rolls like a spell's would). "Asleep" is Unconscious that ends when it takes damage.
+const STATUS_CONDITIONS = ["Asleep", "Blinded", "Charmed", "Deafened", "Exhaustion", "Frightened", "Grappled", "Incapacitated", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"];
+
+/** The condition toggles for the status menu's Conditions, Size & Position card. */
+function conditionChips()
+{
+    let tokenId = currentToken;
+    let wrap = document.createElement("div");
+    wrap.className = "statusConditions";
+    let heading = document.createElement("span");
+    heading.className = "statusLabel";
+    heading.textContent = "Conditions";
+    wrap.appendChild(heading);
+    let grid = document.createElement("div");
+    grid.className = "statusCondGrid";
+    let has = (cond, e) => cond == "Asleep" ? e.mods?.endsOnDamage && (e.mods?.conditions ?? []).includes("Unconscious") : (e.mods?.conditions ?? []).includes(cond) && !(cond == "Unconscious" && e.mods?.endsOnDamage);
+    for(let cond of STATUS_CONDITIONS)
+    {
+        let on = effectsOn(tokenId).filter((e) => has(cond, e));
+        let chip = document.createElement("button");
+        chip.className = "statusChip" + (on.length ? " on" : "");
+        chip.textContent = cond;
+        chip.title = on.length ? `On from ${on.map((e) => e.name + (e.byName ? ` (${e.byName})` : "")).join(", ")}. Click to remove.` : `Give ${nameOf(tokenId)} the ${cond} condition`;
+        chip.onclick = () =>
+        {
+            if(on.length){for(let e of on){endEffect(tokenId, e.id);}}
+            else
+            {
+                let mods = conditionMods(cond == "Asleep" ? "unconscious" : cond);
+                if(cond == "Asleep"){mods.endsOnDamage = true; mods.notes = [...(mods.notes ?? []), "Wakes up if it takes damage or someone uses an action to shake it awake"];}
+                addEffect(tokenId, {name: cond, from: cond, by: "status", byName: "", expires: null, conc: false, mods});
+            }
+            drawStatusMenu();
+        };
+        grid.appendChild(chip);
+    }
+    wrap.appendChild(grid);
+    return wrap;
+}
+
 /** Opens the status menu (a popup over the dashboard). */
 function openStatusMenu()
 {
@@ -1460,8 +1501,8 @@ function drawStatusMenu()
 
     let cards = el("div", "statusCards");
 
-    //Size & Position
-    let sizeCard = card("Size & Position");
+    //Conditions, Size & Position
+    let sizeCard = card("Conditions, Size & Position");
     for(let pick of STATUS_SELECTS)
     {
         let row = el("label", "statusRow");
@@ -1479,6 +1520,7 @@ function drawStatusMenu()
         row.title = pick.hint;
         sizeCard.appendChild(row);
     }
+    sizeCard.appendChild(conditionChips());
     cards.appendChild(sizeCard);
 
     //Look, and Repeat & Stretch: toggle chips

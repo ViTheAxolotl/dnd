@@ -36,6 +36,8 @@ const CONDITIONS = {
     charmed: {notes: ["Charmed: can't attack the charmer"]},
     incapacitated: {notes: ["Incapacitated: no actions or reactions"]},
     grappled: {notes: ["Grappled: speed 0"]},
+    deafened: {notes: ["Deafened: can't hear, fails checks that need hearing"]},
+    exhaustion: {notes: ["Exhaustion: see the exhaustion level rules"]},
 };
 
 const sentences = (text) => String(text ?? "").replace(/\{@[^}]*\}|\{[^}]*\}/g, (m) => m.replace(/^\{@?\w+\s*/, "").replace(/\}$/, "")).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);

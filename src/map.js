@@ -520,7 +520,7 @@ function statusBadges(character)
         if(m.endsOnDamage && conds.includes("unconscious")){conds = ["asleep"];}
         let harmful = m.dis || m.grantAdv || /^-/.test(String(m.attack ?? m.save ?? m.check ?? "")) || m.ac < 0;
         let list = conds.length ? conds.map((c) => STATUS_ICONS[c] ?? "🔻") : [harmful ? "🔻" : "✨"];
-        let line = `${e.name ?? "Effect"}${conds.length ? ` (${conds.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")})` : ""}${e.byName ? ` from ${e.byName}` : ""}`;
+        let line = `${e.name ?? "Effect"}${conds.length && !(conds.length == 1 && conds[0] == String(e.name).toLowerCase()) ? ` (${conds.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")})` : ""}${e.byName ? ` from ${e.byName}` : ""}`;
         for(let icon of list){icons.set(icon, [...(icons.get(icon) ?? []), line]);}
     }
     let tip = [...icons.values()].flat().filter((l, i, all) => all.indexOf(l) == i).join("\n");
