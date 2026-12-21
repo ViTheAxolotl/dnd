@@ -16,7 +16,7 @@
  * caster forgot to target can still roll.
  */
 import { setDoc, deleteDoc, showPopup, sendDiscordMessage, campaignPlayers, DM_LOGIN } from './viMethods.js';
-import { saveBonus, applyOnFail, targetMods, nameOf } from './effects.js';
+import { saveBonus, applyOnFail, targetMods, nameOf, wakeOnDamage } from './effects.js';
 import { drinkBonus } from './drinks.js';
 
 const PATH = "playerChar/Vi/saveRequests";
@@ -286,6 +286,7 @@ function takeDamage(tokenId, amount)
     token.currentHp = `${Math.max(0, hp - (amount - fromTemp))}`;
     setDoc(`currentMap/${tokenId}/tempHp`, token.tempHp);
     setDoc(`currentMap/${tokenId}/currentHp`, token.currentHp);
+    wakeOnDamage(tokenId); //Asleep (Sleep): damage wakes it
 }
 
 async function rollSaves(id, r, picked)

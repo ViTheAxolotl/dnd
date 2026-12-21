@@ -502,6 +502,41 @@ function handleTurnTimer()
 }
 
 //The badge on a Hidden token for those who can see it: a crossed-out eye
+/**
+ * Icons for a token's lasting effects (currentMap/<id>/effects, js/effects.js), one per condition
+ * (💤 asleep, 🤢 poisoned...) or ✨ / 🔻 for other help or harm; at most 3, the rest in the tooltip.
+ */
+const STATUS_ICONS = {asleep: "💤", unconscious: "💤", blinded: "🙈", charmed: "💖", deafened: "🙉", frightened: "😱", grappled: "✊", incapacitated: "💫", invisible: "👻", paralyzed: "⚡", petrified: "🗿", poisoned: "🤢", prone: "🛌", restrained: "⛓️", stunned: "😵", exhaustion: "😩"};
+const STATUS_COLORS = {"💤": "#dfe7ff", "✨": "#5a4300", "🔻": "#f4dede"};
+function statusBadges(character)
+{
+    let now = window.wholeTO?.["Var"]?.["currentTurn"];
+    let effects = Object.values(character?.["effects"] ?? {}).filter((e) => e && (e.expires == null || now == null || now <= e.expires));
+    let icons = new Map(); //icon -> tooltip lines
+    for(let e of effects)
+    {
+        let m = e.mods ?? {};
+        let conds = (m.conditions ?? []).map((c) => String(c).toLowerCase());
+        if(m.endsOnDamage && conds.includes("unconscious")){conds = ["asleep"];}
+        let harmful = m.dis || m.grantAdv || /^-/.test(String(m.attack ?? m.save ?? m.check ?? "")) || m.ac < 0;
+        let list = conds.length ? conds.map((c) => STATUS_ICONS[c] ?? "🔻") : [harmful ? "🔻" : "✨"];
+        let line = `${e.name ?? "Effect"}${conds.length ? ` (${conds.map((c) => c[0].toUpperCase() + c.slice(1)).join(", ")})` : ""}${e.byName ? ` from ${e.byName}` : ""}`;
+        for(let icon of list){icons.set(icon, [...(icons.get(icon) ?? []), line]);}
+    }
+    let tip = [...icons.values()].flat().filter((l, i, all) => all.indexOf(l) == i).join("\n");
+    return [...icons.keys()].slice(0, 3).map((icon, i) =>
+    {
+        let badge = document.createElement("img");
+        badge.src = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11.4" fill="${STATUS_COLORS[icon] ?? "#3a2a1a"}" stroke="#f3e3c3" stroke-width="1.2"/><text x="12" y="16.6" font-size="13" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">${icon}</text></svg>`);
+        badge.classList = `tokens ${character["id"]} statusBadge`;
+        badge.style.marginLeft = `${-4 + i * 24}px`;
+        badge.title = tip;
+        badge.alt = tip;
+        badge.decoding = "sync";
+        return badge;
+    });
+}
+
 const HIDDEN_BADGE = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11.5" fill="#2a1840" stroke="#c9a6ff" stroke-width="1.2"/><path d="M3.5 12s3.2-5.5 8.5-5.5S20.5 12 20.5 12s-3.2 5.5-8.5 5.5S3.5 12 3.5 12z" fill="none" stroke="#e8dcff" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="#e8dcff"/><path d="M5 19L19 5" stroke="#ff8fa3" stroke-width="2.2" stroke-linecap="round"/></svg>`);
 const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (73px site art)
 
@@ -772,9 +807,12 @@ function addCharacter(character, update)
         char[0].title = `${character["title"]}`;
     }
 
+    //Conditions and effects on it (Sleep, Bless, Poisoned...): small icons along its bottom-left corner
+    if(!String(char[0].src).includes(window.imgs?.["tokens"]?.["invisible-"] ?? "\u0000")){char.push(...statusBadges(character));}
+
     for(let i = 0; i < char.length; i++)
     {
-        char[i].onclick = handleCharClick;
+        char[i].onclick = char[i].classList.contains("statusBadge") ? () => char[1].click() : handleCharClick; //An icon clicks the token
         placeTokens(x, y, char[i]);
         div.appendChild(char[i]);
     }

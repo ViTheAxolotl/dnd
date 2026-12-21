@@ -703,6 +703,10 @@ function quickUpdate()
     let newAc = document.getElementById('newAc_' + i);
     let token = window.top.parent.wholeDB?.[i];
 
+    if(parseInt(newHp.value) < parseInt(token?.currentHp))
+    {
+        for(let [id, e] of Object.entries(token?.effects ?? {})){if(e?.mods?.endsOnDamage){delete token.effects[id]; deleteDoc(`currentMap/${i}/effects/${id}`);}} //Asleep (Sleep): damage wakes it
+    }
     setDoc(`currentMap/${i}/currentHp`, newHp.value);
 
     let ac = newAc?.value.trim();

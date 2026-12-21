@@ -312,6 +312,24 @@ export function applyLasting({user, userName, targets, entry, saveSpell = false}
     return lines;
 }
 
+/** A condition's mods ("unconscious" → attacks against it have Advantage...), for effects made by hand. */
+export function conditionMods(cond)
+{
+    let c = String(cond ?? "").toLowerCase();
+    return {...structuredClone(CONDITIONS[c] ?? {}), conditions: [c[0].toUpperCase() + c.slice(1)]};
+}
+
+/** Taking damage ends effects that end on damage (Sleep). Returns the names that ended. */
+export function wakeOnDamage(tokenId)
+{
+    let ended = [];
+    for(let [id, e] of Object.entries(window.wholeDB?.[tokenId]?.effects ?? {}))
+    {
+        if(e?.mods?.endsOnDamage){ended.push(e.name); endEffect(tokenId, id);}
+    }
+    return ended;
+}
+
 /** Adds a save spell's effects to the token that failed it. */
 export function applyOnFail({tokenId, entry, by, byName})
 {

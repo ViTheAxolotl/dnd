@@ -31,7 +31,7 @@ import { toTitleCase, database, createCard, DM_LOGIN, setDoc, deleteDoc, placeBe
 import { isRich, richHtml, richToCodes } from './richText.js';
 import { tidyCodes, codeSpellText, codeAbilityText } from './spellText.js';
 import { searchOnline, loadOnline, siteOf } from './onlineSearch.js';
-import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut, endEffect } from './effects.js';
+import { modsForUse, targetMods, saveBonus, rollBonus, addToRoll, applyLasting, applyOnFail, clearEnded, roundsFrom, nameOf, setUpEffects, lastingDiceOut, endEffect, addEffect, conditionMods, wakeOnDamage } from './effects.js';
 import { fullScreenButton, isFull } from './expandView.js';
 import { setUpPortrait } from './portrait.js';
 import { setUpRest, checkRestRequest } from './rest.js';
@@ -1674,6 +1674,8 @@ window.showHpText = showHpText;
 function updateHp()
 {
     let current = document.getElementById("current");
+    let was = parseInt(window.wholeDB?.[currentCharacter[0].classList[1]]?.currentHp);
+    if(parseInt(current.value) < was){wakeOnDamage(currentCharacter[0].classList[1]);} //Asleep (Sleep): damage wakes it
 
     setDoc(`currentMap/${currentCharacter[0].classList[1]}/currentHp`, `${current.value}`);
 
@@ -3391,8 +3393,12 @@ function handleUseAction(targets, manual = null)
     let pushBy = discription.includes("{@damage") ? (pushFeet(discription) ?? useMods.flatMap((u) => u.mods.notes ?? []).map(pushFeet).find((f) => f)) : null;
     if(pushBy){effectNotes = effectNotes.filter((n) => !/\bpush/i.test(n));}
 
+    //A hit-point pool spell (5e Sleep, Color Spray): roll the pool, lowest HP first
+    let pool = manual ? null : hpPool(lastUse, discription, entry, targetIds, userToken, parseInt(spellLevel) + (upcast[0]?.selectedIndex ?? 0));
+    if(pool){display += `\n${pool.join("\n")}`;}
+
     //What it leaves behind (Bless on the targets, Hunter's Mark on its target, Shield on you...) and reminders
-    if(!manual)
+    if(!manual && !pool)
     {
         let lines = applyLasting({user: userToken, userName: rollerName(), targets: targetIds, entry: {name: lastUse, description: discription, duration: entry["duration"], concentration: entry["concentration"]}, saveSpell: discription.includes("{@save")});
         if(effectNotes.length){display += `\n${effectNotes.map((n) => `- ${n}`).join("\n")}`;}
@@ -3403,6 +3409,64 @@ function handleUseAction(targets, manual = null)
     display = display.replaceAll("</li>", "");
     sendDiscordMessage(display);
     if(pushBy && hitIds.length){setTimeout(() => offerPush(hitIds, userToken, pushBy, lastUse), 200);}
+}
+
+/**
+ * 5e Sleep and Color Spray: "Roll 5d8; the total is how many hit points of creatures this spell can
+ * affect", lowest current HP first (0 HP skipped), plus the upcast dice. Each one the pool covers gets
+ * the condition (Unconscious / Blinded) for the duration; Sleep's ends when it takes damage.
+ * Undead, creatures immune to being charmed, and (for Sleep) elves aren't affected.
+ * Returns the message lines, or null when it isn't one of these spells.
+ */
+function hpPool(spellName, text, entry, targetIds, userToken, slotLevel)
+{
+    let plain = String(text ?? "").replace(/\{@\w+\s*([^}]*)\}/g, "$1");
+    let base = plain.match(/\broll (\d+)d(\d+)\b[^.]*?\btotal is how many hit points of creatures/i);
+    if(!base){return null;}
+    let count = parseInt(base[1]), size = parseInt(base[2]);
+    let more = plain.match(/additional (\d+)d(\d+) for each slot level above (\d+)/i);
+    if(more && parseInt(more[2]) == size && slotLevel > parseInt(more[3])){count += parseInt(more[1]) * (slotLevel - parseInt(more[3]));}
+    let dice = Array.from({length: count}, () => Math.floor(Math.random() * size) + 1);
+    let total = dice.reduce((a, b) => a + b, 0);
+
+    let cond = plain.match(/\bfalls? (unconscious)\b/i)?.[1] ?? plain.match(/\b(?:is|are|becomes?) (blinded|unconscious|stunned|paralyzed|incapacitated|frightened|charmed|poisoned|restrained)\b/i)?.[1] ?? "unconscious";
+    let sleep = /unconscious/i.test(cond) || /slumber|\bsleep\b/i.test(plain);
+    let skipUndead = /undead/i.test(plain), skipCharm = /immune to being charmed/i.test(plain);
+    let about = (id) => {let t = window.wholeDB?.[id] ?? {}; let ch = window.wholeChar?.[toTitleCase(id)] ?? window.wholeChar?.[t.title?.trim()]; return JSON.stringify([t.statBlock, t.stats, ch?.stats?.race, ch?.stats?.features, t.title, t.name]);};
+    let why = (id) =>
+    {
+        let a = about(id);
+        if(skipUndead && /\bundead\b/i.test(a)){return "undead";}
+        if(skipCharm && /immun[^"]{0,80}charm/i.test(a)){return "can't be charmed";}
+        if(sleep && /magic can'?t put (?:you|it|them) to sleep|\belf\b|\belven\b|half-elf|\bdrow\b|fey ancestry/i.test(a)){return "magic can't put it to sleep";}
+        return null;
+    };
+    let hpOf = (id) => parseInt(window.wholeDB?.[id]?.currentHp) || 0;
+    let rounds = roundsFrom(entry["duration"], plain);
+    let now = window.wholeTO?.["Var"]?.["currentTurn"];
+    let expires = rounds != null && now != null ? now + rounds - 1 : null;
+    let conc = String(entry["concentration"]) == "true" || /concentration/i.test(String(entry["duration"] ?? ""));
+    let mods = conditionMods(cond);
+    if(sleep){mods.endsOnDamage = true; mods.notes = [...(mods.notes ?? []), "Wakes up if it takes damage or someone uses an action to shake it awake"];}
+    let label = sleep ? `Asleep (${toTitleCase(cond)})` : toTitleCase(cond);
+
+    let left = total, hit = [], missed = [];
+    let order = [...new Set(targetIds)].sort((a, b) => hpOf(a) - hpOf(b));
+    for(let id of order)
+    {
+        let hp = hpOf(id), reason = why(id);
+        if(hp <= 0){missed.push(`${nameOf(id)} (0 HP)`); continue;}
+        if(reason){missed.push(`${nameOf(id)} (${reason})`); continue;}
+        if(hp > left){missed.push(`${nameOf(id)} (${hp} HP, only ${left} left)`); continue;}
+        left -= hp;
+        addEffect(id, {name: spellName, from: spellName, by: userToken, byName: rollerName(), expires, conc, mods: structuredClone(mods)});
+        hit.push(`${nameOf(id)} (${hp} HP)`);
+    }
+    let lines = [`Rolled ${count}d${size}: *(${dice.join("+")})=* **${total}** hit points of creatures.`];
+    lines.push(hit.length ? `${label}: ${hit.join(", ")}.` : `No one was affected.`);
+    if(missed.length){lines.push(`Not affected: ${missed.join(", ")}.`);}
+    if(sleep && hit.length){lines.push("They wake up if they take damage, or if someone uses an action to shake them awake.");}
+    return lines;
 }
 
 window.handleUseAction = handleUseAction;
@@ -4473,6 +4537,7 @@ function handleChangeHp(damage, token, modifier)
                 break;
 
             case "-":
+                if(parseInt(damage) > 0){let id = Object.keys(window.wholeDB ?? {}).find((k) => window.wholeDB[k] === token); if(id){wakeOnDamage(id);}} //Asleep (Sleep): damage wakes it
                 if(parseInt(token.tempHp) > 0)
                 {
                     let full = parseInt(token.tempHp) + parseInt(token.currentHp);
