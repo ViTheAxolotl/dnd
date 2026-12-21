@@ -3495,6 +3495,6 @@ body:not(.embedded) #cover #viewToken.customImg
 
 /* Status menu: condition toggles in the Conditions, Size & Position card */
 .statusConditions { margin-top: 8px; }
-.statusConditions .statusLabel { display: block; width: auto; text-align: left; } /* Lined up with Size and Layer; only the buttons are centred */
-.statusCondGrid { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 6px; }
+.statusConditions .statusLabel { display: block; width: auto; text-align: center; } /* The heading is centred; the buttons start on the left */
+.statusCondGrid { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; margin-top: 6px; }
 .statusCondGrid .statusChip { flex: 0 0 auto; width: auto !important; min-width: 0; margin: 0; padding: 3px 10px; font-size: .82em; white-space: nowrap; } /* As wide as its word, so it never spills out */
