@@ -268,7 +268,22 @@ function init()
         arrow.touchstart = handleArrow;
     }
 
-    document.addEventListener("keydown", (ev) => {key = ev.key.slice(ev.key.indexOf("w") + 1).toLowerCase(); keyControl = ev; let keyValues = ["left", "right", "down", "up"]; if(keyValues.includes(key) && ev.ctrlKey) {handleArrow();}}); //If control is held down and an arrow
+    //Moving the token: Ctrl + an arrow key, Ctrl + W/A/S/D, or W/A/S/D alone when not typing in a box
+    //(the browser keeps Ctrl+W for closing the tab, so plain W is the reliable way up)
+    const WASD = {w: "up", a: "left", s: "down", d: "right"};
+    document.addEventListener("keydown", (ev) =>
+    {
+        keyControl = ev;
+        let typing = ev.target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']") || document.getElementById("statusMenu") || document.querySelector(".popupBackdrop");
+        let letter = ev.key.length == 1 ? WASD[ev.key.toLowerCase()] : null;
+        if(ev.key.startsWith("Arrow")){key = ev.key.slice(5).toLowerCase(); if(ev.ctrlKey){handleArrow();} return;}
+        key = undefined;
+        if(!letter || ev.altKey || ev.metaKey){return;}
+        if(ev.ctrlKey ? ev.shiftKey : (ev.shiftKey || typing)){return;} //Ctrl+Shift+S etc. and typing stay the browser's
+        if(!currentCharacter?.[1]){return;}
+        key = letter;
+        handleArrow();
+    });
     setMainVaribles();
     grid.onclick = function(e){handleGridClick(e);};
     currentLv = window.wholeChar[window.player]["stats"]["lv"] + "th level";
