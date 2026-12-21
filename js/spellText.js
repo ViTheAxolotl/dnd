@@ -230,6 +230,7 @@ export function parseSpellText(raw)
 /**
  * Roll codes for an ability, the way the hand-written ones use them:
  *   "+5 to hit ... 7 (1d8 + 3) damage"         -> "{+5toHit} to hit ... {@damage 1d8+3} damage"
+ *   "Attack Roll: +6 ... 14 (3d6 + 4) Piercing" -> "Attack Roll: {+6toHit} ... {@damage 3d6+4} Piercing" (2024)
  *   "DC 13 Dexterity saving throw ... 2d6 fire" -> "{DC13} Dexterity saving throw ... {@save 2d6} fire"
  *   "regain hit points equal to 1d10 + ..."     -> "{@sDice 1d10}"
  */
@@ -239,10 +240,11 @@ export function codeAbilityText(desc)
     let dice = /(?:\d+\s*\()?(\d+d\d+(?:\s*[+-]\s*\d+)?)\)?/;
     let tight = (d) => d.replace(/\s+/g, "");
     let toHit = out.match(/([+-]\d+)\s+to hit/i);
+    let attackRoll = out.match(/attack(?: roll)?:\s*([+-]\d+)/i); //2024 stat blocks: "Melee Attack Roll: +6"
 
-    if(toHit)
+    if(toHit || attackRoll)
     {
-        out = out.replace(toHit[0], `{${toHit[1]}toHit} to hit`);
+        out = toHit ? out.replace(toHit[0], `{${toHit[1]}toHit} to hit`) : out.replace(attackRoll[0], attackRoll[0].replace(attackRoll[1], `{${attackRoll[1]}toHit}`));
         return out.replace(dice, (whole, d) => `{@damage ${tight(d)}}`);
     }
 

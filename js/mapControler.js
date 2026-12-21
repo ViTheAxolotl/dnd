@@ -3468,7 +3468,7 @@ async function openToUse(name, kind = null, free = false)
 window.openToUse = openToUse;
 
 /**
- * Roll codes typed a little differently still work: "{+7tohit}" / "{+7 to hit}" -> "{+7toHit}",
+ * Roll codes typed a little differently still work: "{+7tohit}" / "{+7 to hit}" / "{@+6toHit}" -> "{+7toHit}",
  * "{Damage 1d8 + 4}" / "{damage: 1d8+4}" -> "{@damage 1d8+4}" (also save, sDice and scaledamage),
  * "{dc 15}" -> "{DC15}".
  */
@@ -3476,7 +3476,7 @@ function looseCodes(text)
 {
     const NAMES = {damage: "damage", save: "save", sdice: "sDice", scaledamage: "scaledamage"};
     return String(text ?? "")
-        .replace(/\{\s*([+-]?)\s*(\d+)\s*to\s*hit\s*\}/gi, (w, sign, n) => `{${sign || "+"}${n}toHit}`)
+        .replace(/\{\s*@?\s*([+-]?)\s*(\d+)\s*to\s*hit\s*\}/gi, (w, sign, n) => `{${sign || "+"}${n}toHit}`)
         .replace(/\{\s*@?\s*(damage|save|sdice|scaledamage)\b\s*:?\s*([^}]*)\}/gi, (w, name, rest) => `{@${NAMES[name.toLowerCase()]}${rest.trim() ? " " + rest.replace(/\s+/g, "") : ""}}`)
         .replace(/\{\s*dc\s*(\d+)\s*\}/gi, (w, n) => `{DC${n}}`);
 }

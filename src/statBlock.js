@@ -318,10 +318,11 @@ export function rollCodes(text)
     let out = String(text ?? "");
     let roll = new RegExp(String.raw`\d+\s*\((${DICE})\)`);
     let toHit = out.match(/([+-]\d+)\s+to hit/i);
+    let attackRoll = out.match(/attack(?: roll)?:\s*([+-]\d+)/i); //2024 stat blocks: "Melee Attack Roll: +6"
 
-    if(toHit)
+    if(toHit || attackRoll)
     {
-        out = out.replace(toHit[0], `{${toHit[1]}toHit} to hit`);
+        out = toHit ? out.replace(toHit[0], `{${toHit[1]}toHit} to hit`) : out.replace(attackRoll[0], attackRoll[0].replace(attackRoll[1], `{${attackRoll[1]}toHit}`));
         out = out.replace(roll, (whole, dice) => `{@damage ${tightDice(dice)}}`);
         return out;
     }
