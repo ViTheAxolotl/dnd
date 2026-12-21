@@ -1004,7 +1004,7 @@ async function useFromSheet(e, name, kind)
 /**
  * Right-click roll. Rolls a d20 plus the bonus shown on the clicked skill (or the
  * Initiative box), posts the result to Discord and shows it. If the DM has asked for
- * that exact save/check, it's sent as the answer to the DM's request instead.
+ * that exact save/check, it asks first: for that request (Response) or just a roll.
  */
 function handleRightClickRoll(e, type)
 {
@@ -1033,10 +1033,16 @@ function handleRightClickRoll(e, type)
 
     mod = parseInt(modifier);
 
-    if(clicked == parent.saveOrCheck)
+    //The save or check the DM asked for: for that request (Response), or just a roll of its own
+    if(clicked == parent.saveOrCheck && !e.justRoll)
     {
-        let token = parent.wholeDB[who];
-        parent.handleUseAction([token], "{@respond}");
+        let ask = parent.respondOrRoll ? parent.respondOrRoll() : Promise.resolve("respond");
+        let target = e.currentTarget;
+        ask.then((choice) =>
+        {
+            if(choice == "respond"){parent.handleUseAction([parent.wholeDB[who]], "{@respond}");}
+            else if(choice == "roll"){handleRightClickRoll({currentTarget: target, justRoll: true}, type);}
+        });
         return false;
     }
 

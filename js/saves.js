@@ -164,6 +164,20 @@ export function checkSaveRequests()
     }
 }
 
+/**
+ * Rolling the asked-for save or check from the dice roller or the sheet: ask whether it's for the
+ * latest request (then Response opens it) or just a roll of its own. Resolves "respond", "roll",
+ * or null (closed: nothing happens).
+ */
+export async function respondOrRoll(label)
+{
+    let [, r] = Object.entries(window.wholeChar?.["Vi"]?.["saveRequests"] ?? {}).sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))[0] ?? [];
+    if(!r || !(Date.now() - (r.at ?? 0) < KEEP_FOR)){return "roll";}
+    return showPopup({title: label || rollLabel(r.ability), boxClass: "restPopup",
+        message: `Is this for ${r.name} (${rollLabel(r.ability)}, DC ${r.dc ?? "?"}, from ${r.byName ?? "?"}), or just a roll of its own?`,
+        buttons: [{label: `Roll for ${r.name}`, value: "respond", primary: true}, {label: "Just roll", value: "roll"}]});
+}
+
 /** Response: the latest request, with this person's targets ticked and their other tokens to add. */
 export async function respondToSave()
 {

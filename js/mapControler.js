@@ -38,7 +38,7 @@ import { setUpRest, checkRestRequest } from './rest.js';
 import { setUpSlotBar } from './slotBar.js';
 import { setUpTrackers } from './trackers.js';
 import { drinkBonus, actionDone, canAct, drinker } from './drinks.js';
-import { askForSaves, checkSaveRequests, respondToSave, pushFeet, offerPush } from './saves.js';
+import { askForSaves, checkSaveRequests, respondToSave, respondOrRoll, pushFeet, offerPush } from './saves.js';
 import { statBlockToSheet } from '../src/statBlock.js';
 import { openSpellEditor, shareSpell, shareAbility } from './spellEditor.js';
 import { uploadBytes, getDownloadURL, ref as sRef } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-storage.js";
@@ -556,6 +556,7 @@ function diceRoller(amount, dice, modifier, ifName, opts = {})
  * Saves -> InfusedRate is a d100 infusion save; and if the chosen check/save is the one the
  * DM asked for, it's sent as the answer instead.
  */
+let justRoll = false; //"Just roll" was picked: roll the asked-for save as a plain roll
 function handleDiceRoll()
 {
     let modifier;
@@ -627,10 +628,14 @@ function handleDiceRoll()
             }
         // Saves fall through into Checks, and both fall through to the normal d20 roll below.
         case "Checks":
-            if(modifier[0] == window.saveOrCheck)
+            //The save or check the DM asked for: for that request (Response), or just a roll of its own
+            if(modifier[0] == window.saveOrCheck && !justRoll)
             {
-                let token = window.wholeDB[window.player];
-                window.handleUseAction([token], "{@respond}");
+                respondOrRoll().then((choice) =>
+                {
+                    if(choice == "respond"){window.handleUseAction([window.wholeDB[window.player]], "{@respond}");}
+                    else if(choice == "roll"){justRoll = true; try{handleDiceRoll();} finally{justRoll = false;}}
+                });
                 break;
             }
     
@@ -3393,6 +3398,7 @@ function handleUseAction(targets, manual = null)
 }
 
 window.handleUseAction = handleUseAction;
+window.respondOrRoll = respondOrRoll; //The sheet asks the same when rolling the asked-for save (stats.js)
 
 /**
  * Opens a spell or ability by name in the Actions tab, ready to use, like picking it there by
