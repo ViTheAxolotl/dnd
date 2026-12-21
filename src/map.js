@@ -230,48 +230,21 @@ function addBubbles(bubbleDB)
  */
 function addTokens()
 {
-    if(div.children.length > 1)
+    //The old pictures stay on screen, frozen, until the new ones are drawn, then go: a redraw (every
+    //move) used to leave the map blank for a moment while the browser drew the new pictures
+    document.getElementById("mapGhost")?.remove(); //A redraw still waiting from just before
+    let old = [...div.children].filter((c) => c.id != "grid" && !c.classList.contains("update"));
+    let ghost = document.createElement("div");
+    ghost.id = "mapGhost";
+    ghost.style.display = "contents"; //Its pictures sit exactly where they were (same zoom and positions)
+    for(let el of old)
     {
-        let loop = true;
-        while(loop)
-        {
-            try 
-            {
-                if(div.children.length > 1)
-                {
-                    if(!(div.children[0].classList.contains("update")) && div.children[0].id != "grid")
-                    {
-                        div.removeChild(div.children[0]);
-                    } 
-
-                    else
-                    {
-                        if(!(div.lastChild.classList.contains("update")))
-                        {
-                            div.removeChild(div.lastChild);
-                        }
-
-                        else
-                        {
-                            loop = false;
-                            break;
-                        }
-                    }
-                }
-
-                else
-                {
-                    loop = false;
-                    break;
-                }
-            } 
-            
-            catch (error) 
-            {
-                loop = false;
-                break;
-            }
-        }
+        if(!(el instanceof HTMLImageElement)){el.remove(); continue;}
+        el.removeAttribute("id");
+        el.removeAttribute("title");
+        el.onclick = el.oncontextmenu = el.onmousedown = el.onload = null;
+        el.style.pointerEvents = "none";
+        ghost.appendChild(el);
     }
 
     for(let key of Object.keys(window.wholeDB))
@@ -285,6 +258,7 @@ function addTokens()
         }
         else{addCharacter(window.wholeDB[key], false);}     
     }
+    showWhenDrawn(ghost);
 
     if(window.player == "Vi")
     {
@@ -530,6 +504,22 @@ function handleTurnTimer()
 const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (73px site art)
 
 /**
+ * Puts the old pictures (the ghost) after the new ones, so lookups find the new tokens first,
+ * and takes them away once every new picture has loaded and been drawn (or after 400 ms).
+ */
+function showWhenDrawn(ghost)
+{
+    if(!ghost.children.length){return;}
+    div.appendChild(ghost);
+    let fresh = [...div.children].filter((c) => c instanceof HTMLImageElement && c.id != "grid");
+    let ready = (img) => img.complete ? img.decode().catch(() => {}) : new Promise((done) => {img.addEventListener("load", done, {once: true}); img.addEventListener("error", done, {once: true});});
+    let gone = false;
+    let finish = () => {if(gone){return;} gone = true; requestAnimationFrame(() => requestAnimationFrame(() => ghost.remove()));}; //Two frames: an uploaded picture is fitted into its ring in the next one
+    Promise.all(fresh.map(ready)).then(finish);
+    setTimeout(finish, 400);
+}
+
+/**
  * Draws one token (picture + border ring + HP bar) at its grid square, applying any status
  * keywords in its title (see the top of this file). Also, if this is the token the player
  * is controlling, fills in the HP boxes and status line under the map.
@@ -538,6 +528,7 @@ const tokenKind = new Map(); //picture src -> "custom" (an upload) or "token" (7
 function addCharacter(character, update)
 {
     let char = [document.createElement("img"), document.createElement("img"), document.createElement("img")];
+    for(let el of char){el.decoding = "sync";} //Drawn as soon as it's on the page, never a blank frame first
     let tokenImg = character["name"];
     //Always place the token at its saved square. (This used to happen only when it had a status,
     //so a token whose status was emptied was drawn at 1A and every move started from 1A.)
